@@ -1,0 +1,26 @@
+// One run of a part on a chair: the chair must start it and finish it in time,
+// and anything it was handed is taken back when the run breaks
+PartError is either LeaseLost or Rejected(detail: String)
+
+contract PartRun [version: 1, term: 24h] {
+    vow part_id: String
+    vow chair_id: String
+    vow epoch: Int
+
+    // Chair confirmed the instrument started; answers the worktree path it prepared
+    pledge start() -> Result<String, PartError>
+        within 30s
+    // Chair completed and the output motif is stored; answers its sha256
+    pledge finish(motif_sha: String) -> Result<String, PartError>
+        after start
+        within 45m
+
+    // Drop the worktree checkpoint ref and requeue when a started run breaks
+    remedy reclaim for start(worktree: String) -> Result<Unit, PartError>
+        retry 5 every 5s backoff 2.0 cap 1m
+
+    requirements {
+        fulfill: start && finish
+        break: !start || !finish
+    }
+}

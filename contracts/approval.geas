@@ -1,0 +1,28 @@
+// A fermata waiting on a human: escalate once after two days, then settle
+// whatever was decided. The contract term caps the whole wait at three days
+NotifyError is either Undelivered(detail: String)
+
+record Decision {
+    approve: Bool
+    by: String
+}
+
+contract Approval [version: 1, term: 3d] {
+    vow fermata_id: String
+
+    signal decided(d: Decision)
+
+    pledge escalate(level: Int) -> Result<Unit, NotifyError>
+    pledge settle(d: Decision) -> Result<Unit, NotifyError>
+
+    course {
+        let d = select {
+            await decided as x -> x
+            timeout 2d -> {
+                escalate(1)?
+                await decided
+            }
+        }
+        settle(d)?
+    }
+}

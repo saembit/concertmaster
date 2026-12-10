@@ -1,0 +1,29 @@
+// Publishing a performance's result: push the branch, open the PR, comment on
+// the issue. A failure part way undoes what was already done, newest first
+OutError is either Conflict or Forbidden or Upstream(detail: String)
+
+contract OutputSaga [version: 1, term: 2h] {
+    vow repo: String
+    vow head_ref: String
+    vow issue: Int
+
+    subcontract Publish {
+        pledge push_branch() -> Result<String, OutError>
+            retry 3 every 5s backoff 2.0 cap 1m on Upstream
+        pledge open_pr(branch: String) -> Result<Int, OutError>
+            after push_branch
+            retry 3 every 5s backoff 2.0 cap 1m on Upstream
+        pledge comment(pr: Int) -> Result<Unit, OutError>
+            after open_pr
+    }
+
+    remedy delete_branch for push_branch(branch: String) -> Result<Unit, OutError>
+        retry 5 every 10s
+    remedy close_pr for open_pr(pr: Int) -> Result<Unit, OutError>
+        retry 5 every 10s
+
+    requirements {
+        fulfill: Publish
+        break: !Publish
+    }
+}
