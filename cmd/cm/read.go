@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"connectrpc.com/connect"
@@ -58,6 +59,37 @@ func newGetCommand(g *globalFlags) *cobra.Command {
 			return printPerformanceDetail(cmd.OutOrStdout(), resp.Msg.Performance)
 		},
 	}
+}
+
+func newDiffCommand(g *globalFlags) *cobra.Command {
+	var attempt int32
+	cmd := &cobra.Command{
+		Use:   "diff <part-id>",
+		Short: "Print the diff a part left in its workdir",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clients, err := g.clients()
+			if err != nil {
+				return err
+			}
+			resp, err := clients.Performances.GetDiff(cmd.Context(), connect.NewRequest(&cmv1.GetDiffRequest{PartId: args[0], Attempt: attempt}))
+			if err != nil {
+				return explain(err)
+			}
+			if g.isJSON {
+				return printJSON(cmd.OutOrStdout(), resp.Msg)
+			}
+			if _, err := io.WriteString(cmd.OutOrStdout(), resp.Msg.Diff); err != nil {
+				return err
+			}
+			if resp.Msg.IsTruncated {
+				cmd.PrintErrf("diff truncated at %d bytes\n", resp.Msg.SizeBytes)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().Int32Var(&attempt, "attempt", 0, "attempt to show; 0 is the latest")
+	return cmd
 }
 
 func newCancelCommand(g *globalFlags) *cobra.Command {

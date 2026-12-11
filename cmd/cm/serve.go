@@ -23,6 +23,7 @@ type serverFlags struct {
 	operatorToken string
 	chairToken    string
 	leaseTTL      time.Duration
+	configPath    string
 }
 
 func addServerFlags(cmd *cobra.Command, s *serverFlags) {
@@ -34,16 +35,26 @@ func addServerFlags(cmd *cobra.Command, s *serverFlags) {
 	flags.DurationVar(&s.leaseTTL, "lease-ttl", engine.DefaultLeaseTTL, "lease lifetime without a heartbeat")
 }
 
+// serverConfigFile is the default server config, used when it exists
+const serverConfigFile = "server.yaml"
+
 func newServerCommand(g *globalFlags) *cobra.Command {
 	s := &serverFlags{}
+	var cfg fileConfig
 	cmd := &cobra.Command{
 		Use:   "server",
 		Short: "Run the control plane",
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			var err error
+			cfg, err = loadAndApply(cmd, s.configPath)
+			return err
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			log, err := logging.New(g.logLevel, g.isLogJSON)
 			if err != nil {
 				return err
 			}
+			cfg.warnIfShared(log)
 			srv, ln, closeDB, err := buildServer(cmd.Context(), s, log)
 			if err != nil {
 				return err
@@ -54,6 +65,7 @@ func newServerCommand(g *globalFlags) *cobra.Command {
 		},
 	}
 	addServerFlags(cmd, s)
+	configFlag(cmd, &s.configPath, serverConfigFile)
 	return cmd
 }
 

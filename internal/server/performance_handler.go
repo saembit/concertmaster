@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect"
 	cmv1 "github.com/saembit/concertmaster/gen/concertmaster/v1"
 	"github.com/saembit/concertmaster/gen/concertmaster/v1/cmv1connect"
+	"github.com/saembit/concertmaster/internal/convert"
 	"github.com/saembit/concertmaster/internal/engine"
 	"github.com/saembit/concertmaster/internal/store"
 )
@@ -28,7 +29,7 @@ func (h *performanceHandler) Perform(ctx context.Context, req *connect.Request[c
 	}
 	perf, err := h.eng.Start(ctx, engine.StartRequest{
 		Project: msg.Project, ScoreYAML: []byte(msg.ScoreYaml), Priority: int(msg.Priority),
-		IdempotencyKey: msg.IdempotencyKey, CueKind: "manual", Actor: "operator",
+		IdempotencyKey: msg.IdempotencyKey, CueKind: "manual", Actor: "operator", Params: msg.Params,
 	})
 	if err != nil {
 		return nil, h.fail("perform", err)
@@ -70,6 +71,20 @@ func (h *performanceHandler) Cancel(ctx context.Context, req *connect.Request[cm
 		return nil, h.fail("cancel", err)
 	}
 	return connect.NewResponse(&cmv1.CancelPerformanceResponse{Performance: toPerformance(perf, nil)}), nil
+}
+
+func (h *performanceHandler) GetDiff(ctx context.Context, req *connect.Request[cmv1.GetDiffRequest]) (*connect.Response[cmv1.GetDiffResponse], error) {
+	if req.Msg.PartId == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("part_id is required"))
+	}
+	diff, err := h.eng.GetDiff(ctx, req.Msg.PartId, int(req.Msg.Attempt))
+	if err != nil {
+		return nil, h.fail("get diff", err)
+	}
+	return connect.NewResponse(&cmv1.GetDiffResponse{
+		PartId: diff.PartID, Attempt: convert.Int32(diff.Attempt), Diff: diff.Content,
+		IsTruncated: diff.IsTruncated, SizeBytes: diff.SizeBytes,
+	}), nil
 }
 
 func (h *performanceHandler) fail(op string, err error) error {

@@ -11,7 +11,19 @@ const (
 	MaxMaxAttempts     = 10
 	MaxMaxLoops        = 10
 	MaxSections        = 64
+	MaxPromptBytes     = 64 * 1024
 )
+
+// Permission policies for agent tools
+const (
+	PermissionsReadOnly = "read_only"
+	PermissionsEdit     = "edit"
+	PermissionsFull     = "full"
+	DefaultPermissions  = PermissionsEdit
+)
+
+// AgentInstruments take a prompt instead of a command
+var AgentInstruments = map[string]bool{"claude-code": true, "codex": true}
 
 // Score is the YAML document as written
 type Score struct {
@@ -24,6 +36,9 @@ type Section struct {
 	Name        string            `yaml:"name" json:"name"`
 	Instrument  string            `yaml:"instrument" json:"instrument"`
 	Run         string            `yaml:"run,omitempty" json:"run,omitempty"`
+	Prompt      string            `yaml:"prompt,omitempty" json:"prompt,omitempty"`
+	Model       string            `yaml:"model,omitempty" json:"model,omitempty"`
+	Permissions string            `yaml:"permissions,omitempty" json:"permissions,omitempty"`
 	Needs       []string          `yaml:"needs,omitempty" json:"needs,omitempty"`
 	Chair       ChairSelector     `yaml:"chair,omitempty" json:"chair,omitempty"`
 	Env         map[string]string `yaml:"env,omitempty" json:"env,omitempty"`

@@ -3,22 +3,30 @@ package engine
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/saembit/concertmaster/internal/scheduler"
+	"github.com/saembit/concertmaster/internal/score"
 	"github.com/saembit/concertmaster/internal/store"
 )
 
+// Leased is one part handed to a chair, with its prompt rendered for this attempt
+type Leased struct {
+	Part   store.Part
+	Prompt string
+}
+
 // Lease hands up to offer.FreeSlots queued parts to a chair. Each lease bumps the part's epoch,
 // which fences off any earlier holder
-func (e *Engine) Lease(ctx context.Context, offer scheduler.ChairOffer) ([]store.Part, error) {
-	var leased []store.Part
+func (e *Engine) Lease(ctx context.Context, offer scheduler.ChairOffer) ([]Leased, error) {
+	var leased []Leased
 	err := e.store.WithTx(ctx, func(tx store.Tx) error {
 		now := e.clock.Now()
 		chair := store.Chair{ID: offer.ChairID, Labels: offer.Labels, Instruments: offer.Instruments, LastSeenAt: now}
 		if err := tx.UpsertChair(ctx, chair); err != nil {
 			return err
 		}
-		picked, err := pickCandidates(ctx, tx, offer)
+		picked, err := pickCandidates(ctx, tx, now, offer)
 		if err != nil {
 			return err
 		}
@@ -36,14 +44,14 @@ func (e *Engine) Lease(ctx context.Context, offer scheduler.ChairOffer) ([]store
 
 // pickCandidates pages through the queue until the chair's slots are filled, so a wall of parts
 // no connected chair can run doesn't hide runnable parts behind it
-func pickCandidates(ctx context.Context, tx store.Tx, offer scheduler.ChairOffer) ([]store.Part, error) {
+func pickCandidates(ctx context.Context, tx store.Tx, now time.Time, offer scheduler.ChairOffer) ([]store.Part, error) {
 	var (
 		picked  []store.Part
 		cursor  store.QueueCursor
 		scanned int
 	)
 	for len(picked) < offer.FreeSlots && scanned < maxCandidateScan {
-		page, err := tx.QueuedParts(ctx, cursor, candidatePageSize)
+		page, err := tx.QueuedParts(ctx, now, cursor, candidatePageSize)
 		if err != nil {
 			return nil, err
 		}
@@ -59,30 +67,52 @@ func pickCandidates(ctx context.Context, tx store.Tx, offer scheduler.ChairOffer
 	return picked, nil
 }
 
-func (e *Engine) leaseOne(ctx context.Context, tx store.Tx, part store.Part, chairID string) (store.Part, error) {
+func (e *Engine) leaseOne(ctx context.Context, tx store.Tx, part store.Part, chairID string) (Leased, error) {
 	guard := store.PartGuard{State: part.State, LeaseEpoch: part.LeaseEpoch}
 	part.State = store.PartLeased
 	part.ChairID = chairID
 	part.LeaseEpoch++
 	part.LeaseExpiresAt = e.clock.Now().Add(e.leaseTTL)
+	part.NotBefore = zeroTime
 	if err := tx.UpdatePart(ctx, part, guard); err != nil {
-		return store.Part{}, err
+		return Leased{}, err
 	}
-	if err := e.markPerformanceRunning(ctx, tx, part.PerformanceID); err != nil {
-		return store.Part{}, err
+	perf, err := tx.GetPerformance(ctx, part.PerformanceID)
+	if err != nil {
+		return Leased{}, err
+	}
+	if err := e.markPerformanceRunning(ctx, tx, perf); err != nil {
+		return Leased{}, err
 	}
 	data := map[string]any{"chair": chairID, "epoch": part.LeaseEpoch, "attempt": part.Attempt}
-	return part, e.journal(ctx, tx, ActorChair, "part", part.ID, "part.leased", data)
+	if err := e.journal(ctx, tx, ActorChair, "part", part.ID, "part.leased", data); err != nil {
+		return Leased{}, err
+	}
+	return Leased{Part: part, Prompt: e.renderPrompt(perf, part)}, nil
 }
 
-func (e *Engine) markPerformanceRunning(ctx context.Context, tx store.Tx, id string) error {
-	perf, err := tx.GetPerformance(ctx, id)
-	if err != nil {
-		return err
+// renderPrompt fills the section's prompt template; scores are validated at start, so a failure
+// here is logged and the raw template is sent rather than stalling the queue
+func (e *Engine) renderPrompt(perf store.Performance, part store.Part) string {
+	if part.Prompt == "" {
+		return ""
 	}
+	rendered, err := score.RenderPrompt(part.Prompt, score.PromptData{
+		Performance: perf.ID, Section: part.Section, Attempt: part.Attempt,
+		Params: perf.Params, Feedback: part.Feedback,
+	})
+	if err != nil {
+		e.log.Error("prompt render failed, sending template as is", "part", part.ID, "err", err)
+		return part.Prompt
+	}
+	return rendered
+}
+
+func (e *Engine) markPerformanceRunning(ctx context.Context, tx store.Tx, perf store.Performance) error {
 	if perf.State != store.PerformancePending {
 		return nil
 	}
+	id := perf.ID
 	perf.State = store.PerformanceRunning
 	perf.StartedAt = e.clock.Now()
 	if err := tx.UpdatePerformance(ctx, perf, store.PerformancePending); err != nil {
@@ -158,6 +188,9 @@ func (e *Engine) ReapExpired(ctx context.Context) (int, error) {
 		}
 		reaped++
 		e.log.Warn("lease expired", "part", scanned.ID, "chair", scanned.ChairID, "epoch", scanned.LeaseEpoch)
+	}
+	if reaped > 0 {
+		e.queue.notify()
 	}
 	return reaped, nil
 }

@@ -56,9 +56,19 @@ func (h *harness) start(yaml string) store.Performance {
 	return perf
 }
 
+// leaseParts leases for the harness chair and drops the rendered prompts
+func (h *harness) leaseParts() ([]store.Part, error) {
+	leased, err := h.eng.Lease(h.ctx, h.offer)
+	parts := make([]store.Part, 0, len(leased))
+	for _, l := range leased {
+		parts = append(parts, l.Part)
+	}
+	return parts, err
+}
+
 func (h *harness) leaseOne(section string) store.Part {
 	h.t.Helper()
-	parts, err := h.eng.Lease(h.ctx, h.offer)
+	parts, err := h.leaseParts()
 	if err != nil {
 		h.t.Fatalf("lease: %v", err)
 	}
@@ -238,7 +248,7 @@ func TestIdempotencyKey(t *testing.T) {
 func TestLabelsGatePlacement(t *testing.T) {
 	h := newHarness(t)
 	h.start("name: l\nsections:\n  - {name: gpu, instrument: shell, run: x, chair: {labels: [gpu]}}\n")
-	parts, err := h.eng.Lease(h.ctx, h.offer)
+	parts, err := h.leaseParts()
 	if err != nil || len(parts) != 0 {
 		t.Fatalf("chair without gpu leased %d parts, %v", len(parts), err)
 	}
@@ -281,7 +291,7 @@ sections:
   - {name: lint, instrument: shell, run: x, needs: [build], on_fail: {goto: build}}
 `)
 	h.complete(h.leaseOne("build"), ExitOK)
-	parts, err := h.eng.Lease(h.ctx, h.offer)
+	parts, err := h.leaseParts()
 	if err != nil || len(parts) != 2 {
 		t.Fatalf("leased %d, %v", len(parts), err)
 	}
@@ -301,7 +311,7 @@ sections:
 		t.Fatalf("%d active build parts, want exactly 1", active)
 	}
 	h.complete(h.leaseOne("build"), ExitOK)
-	parts, err = h.eng.Lease(h.ctx, h.offer)
+	parts, err = h.leaseParts()
 	if err != nil || len(parts) != 2 {
 		t.Fatalf("after loop leased %d, %v; both branches should run again", len(parts), err)
 	}

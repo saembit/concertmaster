@@ -54,11 +54,45 @@ func toPerformance(p store.Performance, parts []store.Part) *cmv1.Performance {
 		Id: p.ID, Project: p.Project, ScoreName: p.ScoreName, ScoreHash: p.ScoreHash,
 		State: performanceStates[p.State], Priority: convert.Int32(p.Priority), CueKind: p.CueKind,
 		CreatedAt: timestamp(p.CreatedAt), StartedAt: timestamp(p.StartedAt), EndedAt: timestamp(p.EndedAt),
+		Params: p.Params,
 	}
+	var total store.Usage
 	for _, part := range parts {
 		out.Parts = append(out.Parts, toPart(part))
+		total = total.Add(part.Usage)
+	}
+	if parts != nil {
+		out.Usage = toUsage(total)
 	}
 	return out
+}
+
+func toUsage(u store.Usage) *cmv1.Usage {
+	return &cmv1.Usage{
+		Model: u.Model, TokensIn: u.TokensIn, TokensOut: u.TokensOut, TokensCacheRead: u.TokensCacheRead,
+		TokensCacheWrite: u.TokensCacheWrite, CostMicros: u.CostMicros,
+	}
+}
+
+// fromUsage reads chair reported usage; negative counts are clamped, never trusted
+func fromUsage(u *cmv1.Usage) store.Usage {
+	if u == nil {
+		return store.Usage{}
+	}
+	return store.Usage{
+		Model: truncate(u.Model, maxModelBytes), TokensIn: max(u.TokensIn, 0), TokensOut: max(u.TokensOut, 0),
+		TokensCacheRead: max(u.TokensCacheRead, 0), TokensCacheWrite: max(u.TokensCacheWrite, 0),
+		CostMicros: max(u.CostMicros, 0),
+	}
+}
+
+const maxModelBytes = 128
+
+func truncate(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	return s[:limit]
 }
 
 func toPart(p store.Part) *cmv1.Part {
@@ -68,6 +102,7 @@ func toPart(p store.Part) *cmv1.Part {
 		ExitCode: convert.Int32(p.ExitCode), FailureClass: p.FailureClass, OutputTail: p.OutputTail,
 		CreatedAt: timestamp(p.CreatedAt), StartedAt: timestamp(p.StartedAt), EndedAt: timestamp(p.EndedAt),
 		InfraFailures: convert.Int32(p.InfraFailures), MaxAttempts: convert.Int32(p.MaxAttempts),
+		Usage: toUsage(p.Usage), HasDiff: p.HasDiff, NotBefore: timestamp(p.NotBefore),
 	}
 }
 

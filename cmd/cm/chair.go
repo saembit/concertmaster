@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/saembit/concertmaster/internal/chair"
 	"github.com/saembit/concertmaster/internal/client"
@@ -15,12 +16,21 @@ import (
 )
 
 type chairFlags struct {
-	id         string
-	chairToken string
-	labels     []string
-	slots      int
-	workRoot   string
+	id           string
+	chairToken   string
+	labels       []string
+	slots        int
+	workRoot     string
+	configPath   string
+	isNoDiffs    bool
+	maxDiffBytes int
+	leaseWait    time.Duration
+	// agents comes from the config file's agents block
+	agents map[string]instrument.AgentConfig
 }
+
+// chairConfigFile is the default chair config, used when it exists
+const chairConfigFile = "chair.yaml"
 
 func addChairFlags(cmd *cobra.Command, c *chairFlags) {
 	flags := cmd.Flags()
@@ -28,6 +38,9 @@ func addChairFlags(cmd *cobra.Command, c *chairFlags) {
 	flags.StringSliceVar(&c.labels, "labels", splitEnv("CM_CHAIR_LABELS"), "labels this chair offers (CM_CHAIR_LABELS)")
 	flags.IntVar(&c.slots, "slots", chair.DefaultSlots, "parts to run at once")
 	flags.StringVar(&c.workRoot, "work-root", envOr("CM_WORK_ROOT", defaultWorkRoot()), "scratch directory for parts (CM_WORK_ROOT)")
+	flags.BoolVar(&c.isNoDiffs, "no-diffs", false, "do not record what each part changed in its workdir")
+	flags.IntVar(&c.maxDiffBytes, "max-diff-bytes", chair.DefaultMaxDiffBytes, "cut captured diffs at this size")
+	flags.DurationVar(&c.leaseWait, "lease-wait", chair.DefaultLeaseWait, "how long a lease call waits on the server for work; 0 polls")
 }
 
 func newChairCommand(g *globalFlags) *cobra.Command {
@@ -35,6 +48,11 @@ func newChairCommand(g *globalFlags) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "chair",
 		Short: "Run a chair (worker) that leases and runs parts",
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := loadAndApply(cmd, c.configPath)
+			c.agents = cfg.agents
+			return err
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := client.New(client.Config{ServerURL: g.serverURL, Token: c.chairToken})
 			if err != nil {
@@ -49,6 +67,7 @@ func newChairCommand(g *globalFlags) *cobra.Command {
 	}
 	addChairFlags(cmd, c)
 	cmd.Flags().StringVar(&c.chairToken, "chair-token", os.Getenv("CM_CHAIR_TOKEN"), "chair token (CM_CHAIR_TOKEN)")
+	configFlag(cmd, &c.configPath, chairConfigFile)
 	return cmd
 }
 
@@ -57,13 +76,25 @@ func buildChair(g *globalFlags, c *chairFlags, clients client.Clients) (*chair.C
 	if err != nil {
 		return nil, err
 	}
-	registry, err := instrument.NewRegistry(instrument.Shell{})
+	agents, choices, err := instrument.Agents(c.agents, nil)
 	if err != nil {
 		return nil, err
 	}
+	for _, choice := range choices {
+		log.Info("agent instrument", "name", choice.Name, "mode", choice.Mode, "command", strings.Join(choice.Command, " "))
+	}
+	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{}}, agents...)...)
+	if err != nil {
+		return nil, err
+	}
+	leaseWait := c.leaseWait
+	if leaseWait == 0 {
+		leaseWait = -1
+	}
 	return chair.New(chair.Options{
 		ID: c.id, Client: clients.Chairs, Instruments: registry, Labels: c.labels,
-		Slots: c.slots, WorkRoot: c.workRoot, Logger: log,
+		Slots: c.slots, WorkRoot: c.workRoot, Logger: log, CaptureDiffs: !c.isNoDiffs,
+		MaxDiffBytes: c.maxDiffBytes, LeaseWait: leaseWait,
 	})
 }
 

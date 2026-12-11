@@ -65,23 +65,83 @@ type Performance struct {
 	Priority       int
 	CueKind        string
 	IdempotencyKey string
-	CreatedAt      time.Time
-	StartedAt      time.Time
-	EndedAt        time.Time
+	// Params fill {{ .Params.name }} in section prompts
+	Params    map[string]string
+	CreatedAt time.Time
+	StartedAt time.Time
+	EndedAt   time.Time
+}
+
+// Usage is what instrument runs spent; on a part it is the sum over every attempt
+type Usage struct {
+	Model            string
+	TokensIn         int64
+	TokensOut        int64
+	TokensCacheRead  int64
+	TokensCacheWrite int64
+	CostMicros       int64
+}
+
+// Add returns the sum of u and other, keeping the latest model name seen
+func (u Usage) Add(other Usage) Usage {
+	model := u.Model
+	if other.Model != "" {
+		model = other.Model
+	}
+	return Usage{
+		Model: model, TokensIn: u.TokensIn + other.TokensIn, TokensOut: u.TokensOut + other.TokensOut,
+		TokensCacheRead:  u.TokensCacheRead + other.TokensCacheRead,
+		TokensCacheWrite: u.TokensCacheWrite + other.TokensCacheWrite,
+		CostMicros:       u.CostMicros + other.CostMicros,
+	}
+}
+
+// IsZero reports whether nothing was spent or reported
+func (u Usage) IsZero() bool {
+	return u == Usage{}
+}
+
+// UsageEvent is one instrument run's spend, append only
+type UsageEvent struct {
+	At            time.Time
+	PerformanceID string
+	PartID        string
+	Section       string
+	Attempt       int
+	Instrument    string
+	ChairID       string
+	ExitReason    string
+	DurationMs    int64
+	Usage         Usage
+}
+
+// Diff is the unified diff one attempt of a part left in its workdir
+type Diff struct {
+	PartID      string
+	Attempt     int
+	Content     string
+	SizeBytes   int64
+	IsTruncated bool
+	CreatedAt   time.Time
 }
 
 // Part is one section executed for one performance, across its attempts
 type Part struct {
-	Seq            int64
-	ID             string
-	PerformanceID  string
-	Section        string
-	Attempt        int
-	InfraFailures  int
-	MaxAttempts    int
-	State          PartState
-	Instrument     string
-	Run            string
+	Seq           int64
+	ID            string
+	PerformanceID string
+	Section       string
+	Attempt       int
+	InfraFailures int
+	MaxAttempts   int
+	State         PartState
+	Instrument    string
+	Run           string
+	Prompt        string
+	Model         string
+	Permissions   string
+	// Feedback carries the output of the failure that caused this attempt, for the prompt
+	Feedback       string
 	Env            map[string]string
 	Labels         []string
 	TimeoutSeconds int64
@@ -94,9 +154,15 @@ type Part struct {
 	ExitCode       int
 	FailureClass   string
 	OutputTail     string
-	CreatedAt      time.Time
-	StartedAt      time.Time
-	EndedAt        time.Time
+	// NotBefore holds a queued part back until then, after a rate limit
+	NotBefore time.Time
+	// RateLimits counts quota waits, which have their own budget
+	RateLimits int
+	HasDiff    bool
+	Usage      Usage
+	CreatedAt  time.Time
+	StartedAt  time.Time
+	EndedAt    time.Time
 }
 
 // PartGuard is the state and epoch a guarded part update expects to find

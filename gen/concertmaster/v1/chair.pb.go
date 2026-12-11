@@ -87,11 +87,13 @@ func (ExitReason) EnumDescriptor() ([]byte, []int) {
 }
 
 type LeaseRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ChairId       string                 `protobuf:"bytes,1,opt,name=chair_id,json=chairId,proto3" json:"chair_id,omitempty"`
-	FreeSlots     int32                  `protobuf:"varint,2,opt,name=free_slots,json=freeSlots,proto3" json:"free_slots,omitempty"`
-	Labels        []string               `protobuf:"bytes,3,rep,name=labels,proto3" json:"labels,omitempty"`
-	Instruments   []string               `protobuf:"bytes,4,rep,name=instruments,proto3" json:"instruments,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	ChairId     string                 `protobuf:"bytes,1,opt,name=chair_id,json=chairId,proto3" json:"chair_id,omitempty"`
+	FreeSlots   int32                  `protobuf:"varint,2,opt,name=free_slots,json=freeSlots,proto3" json:"free_slots,omitempty"`
+	Labels      []string               `protobuf:"bytes,3,rep,name=labels,proto3" json:"labels,omitempty"`
+	Instruments []string               `protobuf:"bytes,4,rep,name=instruments,proto3" json:"instruments,omitempty"`
+	// Long poll: hold the call up to this many seconds (max 25) when no part is ready
+	WaitSeconds   int32 `protobuf:"varint,5,opt,name=wait_seconds,json=waitSeconds,proto3" json:"wait_seconds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -154,6 +156,13 @@ func (x *LeaseRequest) GetInstruments() []string {
 	return nil
 }
 
+func (x *LeaseRequest) GetWaitSeconds() int32 {
+	if x != nil {
+		return x.WaitSeconds
+	}
+	return 0
+}
+
 // One part handed to a chair, with everything needed to run it
 type Assignment struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
@@ -166,8 +175,14 @@ type Assignment struct {
 	Env             map[string]string      `protobuf:"bytes,7,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	TimeoutSeconds  int64                  `protobuf:"varint,8,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
 	LeaseTtlSeconds int64                  `protobuf:"varint,9,opt,name=lease_ttl_seconds,json=leaseTtlSeconds,proto3" json:"lease_ttl_seconds,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Rendered prompt for agent instruments
+	Prompt string `protobuf:"bytes,10,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	Model  string `protobuf:"bytes,11,opt,name=model,proto3" json:"model,omitempty"`
+	// Permission policy for agent tools: read_only, edit or full
+	Permissions   string `protobuf:"bytes,12,opt,name=permissions,proto3" json:"permissions,omitempty"`
+	Attempt       int32  `protobuf:"varint,13,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Assignment) Reset() {
@@ -259,6 +274,34 @@ func (x *Assignment) GetTimeoutSeconds() int64 {
 func (x *Assignment) GetLeaseTtlSeconds() int64 {
 	if x != nil {
 		return x.LeaseTtlSeconds
+	}
+	return 0
+}
+
+func (x *Assignment) GetPrompt() string {
+	if x != nil {
+		return x.Prompt
+	}
+	return ""
+}
+
+func (x *Assignment) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *Assignment) GetPermissions() string {
+	if x != nil {
+		return x.Permissions
+	}
+	return ""
+}
+
+func (x *Assignment) GetAttempt() int32 {
+	if x != nil {
+		return x.Attempt
 	}
 	return 0
 }
@@ -421,16 +464,23 @@ func (x *HeartbeatResponse) GetLeaseTtlSeconds() int64 {
 }
 
 type CompleteRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ChairId       string                 `protobuf:"bytes,1,opt,name=chair_id,json=chairId,proto3" json:"chair_id,omitempty"`
-	PartId        string                 `protobuf:"bytes,2,opt,name=part_id,json=partId,proto3" json:"part_id,omitempty"`
-	LeaseEpoch    int64                  `protobuf:"varint,3,opt,name=lease_epoch,json=leaseEpoch,proto3" json:"lease_epoch,omitempty"`
-	ExitReason    ExitReason             `protobuf:"varint,4,opt,name=exit_reason,json=exitReason,proto3,enum=concertmaster.v1.ExitReason" json:"exit_reason,omitempty"`
-	ExitCode      int32                  `protobuf:"varint,5,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
-	OutputTail    string                 `protobuf:"bytes,6,opt,name=output_tail,json=outputTail,proto3" json:"output_tail,omitempty"`
-	DurationMs    int64                  `protobuf:"varint,7,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	ChairId    string                 `protobuf:"bytes,1,opt,name=chair_id,json=chairId,proto3" json:"chair_id,omitempty"`
+	PartId     string                 `protobuf:"bytes,2,opt,name=part_id,json=partId,proto3" json:"part_id,omitempty"`
+	LeaseEpoch int64                  `protobuf:"varint,3,opt,name=lease_epoch,json=leaseEpoch,proto3" json:"lease_epoch,omitempty"`
+	ExitReason ExitReason             `protobuf:"varint,4,opt,name=exit_reason,json=exitReason,proto3,enum=concertmaster.v1.ExitReason" json:"exit_reason,omitempty"`
+	ExitCode   int32                  `protobuf:"varint,5,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	OutputTail string                 `protobuf:"bytes,6,opt,name=output_tail,json=outputTail,proto3" json:"output_tail,omitempty"`
+	DurationMs int64                  `protobuf:"varint,7,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	Usage      *Usage                 `protobuf:"bytes,8,opt,name=usage,proto3" json:"usage,omitempty"`
+	// Unified diff of what the part changed in its workdir, capped by the chair
+	Diff            string `protobuf:"bytes,9,opt,name=diff,proto3" json:"diff,omitempty"`
+	IsDiffTruncated bool   `protobuf:"varint,10,opt,name=is_diff_truncated,json=isDiffTruncated,proto3" json:"is_diff_truncated,omitempty"`
+	HasDiff         bool   `protobuf:"varint,11,opt,name=has_diff,json=hasDiff,proto3" json:"has_diff,omitempty"`
+	// Rate limited runs: how long the instrument says to wait
+	RetryAfterSeconds int64 `protobuf:"varint,12,opt,name=retry_after_seconds,json=retryAfterSeconds,proto3" json:"retry_after_seconds,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *CompleteRequest) Reset() {
@@ -512,6 +562,41 @@ func (x *CompleteRequest) GetDurationMs() int64 {
 	return 0
 }
 
+func (x *CompleteRequest) GetUsage() *Usage {
+	if x != nil {
+		return x.Usage
+	}
+	return nil
+}
+
+func (x *CompleteRequest) GetDiff() string {
+	if x != nil {
+		return x.Diff
+	}
+	return ""
+}
+
+func (x *CompleteRequest) GetIsDiffTruncated() bool {
+	if x != nil {
+		return x.IsDiffTruncated
+	}
+	return false
+}
+
+func (x *CompleteRequest) GetHasDiff() bool {
+	if x != nil {
+		return x.HasDiff
+	}
+	return false
+}
+
+func (x *CompleteRequest) GetRetryAfterSeconds() int64 {
+	if x != nil {
+		return x.RetryAfterSeconds
+	}
+	return 0
+}
+
 type CompleteResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -552,13 +637,14 @@ var File_concertmaster_v1_chair_proto protoreflect.FileDescriptor
 
 const file_concertmaster_v1_chair_proto_rawDesc = "" +
 	"\n" +
-	"\x1cconcertmaster/v1/chair.proto\x12\x10concertmaster.v1\"\x82\x01\n" +
+	"\x1cconcertmaster/v1/chair.proto\x12\x10concertmaster.v1\x1a\x1dconcertmaster/v1/common.proto\"\xa5\x01\n" +
 	"\fLeaseRequest\x12\x19\n" +
 	"\bchair_id\x18\x01 \x01(\tR\achairId\x12\x1d\n" +
 	"\n" +
 	"free_slots\x18\x02 \x01(\x05R\tfreeSlots\x12\x16\n" +
 	"\x06labels\x18\x03 \x03(\tR\x06labels\x12 \n" +
-	"\vinstruments\x18\x04 \x03(\tR\vinstruments\"\xff\x02\n" +
+	"\vinstruments\x18\x04 \x03(\tR\vinstruments\x12!\n" +
+	"\fwait_seconds\x18\x05 \x01(\x05R\vwaitSeconds\"\xe9\x03\n" +
 	"\n" +
 	"Assignment\x12\x17\n" +
 	"\apart_id\x18\x01 \x01(\tR\x06partId\x12%\n" +
@@ -572,7 +658,12 @@ const file_concertmaster_v1_chair_proto_rawDesc = "" +
 	"\x03run\x18\x06 \x01(\tR\x03run\x127\n" +
 	"\x03env\x18\a \x03(\v2%.concertmaster.v1.Assignment.EnvEntryR\x03env\x12'\n" +
 	"\x0ftimeout_seconds\x18\b \x01(\x03R\x0etimeoutSeconds\x12*\n" +
-	"\x11lease_ttl_seconds\x18\t \x01(\x03R\x0fleaseTtlSeconds\x1a6\n" +
+	"\x11lease_ttl_seconds\x18\t \x01(\x03R\x0fleaseTtlSeconds\x12\x16\n" +
+	"\x06prompt\x18\n" +
+	" \x01(\tR\x06prompt\x12\x14\n" +
+	"\x05model\x18\v \x01(\tR\x05model\x12 \n" +
+	"\vpermissions\x18\f \x01(\tR\vpermissions\x12\x18\n" +
+	"\aattempt\x18\r \x01(\x05R\aattempt\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"O\n" +
@@ -585,7 +676,7 @@ const file_concertmaster_v1_chair_proto_rawDesc = "" +
 	"leaseEpoch\"o\n" +
 	"\x11HeartbeatResponse\x12.\n" +
 	"\x13is_cancel_requested\x18\x01 \x01(\bR\x11isCancelRequested\x12*\n" +
-	"\x11lease_ttl_seconds\x18\x02 \x01(\x03R\x0fleaseTtlSeconds\"\x84\x02\n" +
+	"\x11lease_ttl_seconds\x18\x02 \x01(\x03R\x0fleaseTtlSeconds\"\xbe\x03\n" +
 	"\x0fCompleteRequest\x12\x19\n" +
 	"\bchair_id\x18\x01 \x01(\tR\achairId\x12\x17\n" +
 	"\apart_id\x18\x02 \x01(\tR\x06partId\x12\x1f\n" +
@@ -597,7 +688,13 @@ const file_concertmaster_v1_chair_proto_rawDesc = "" +
 	"\voutput_tail\x18\x06 \x01(\tR\n" +
 	"outputTail\x12\x1f\n" +
 	"\vduration_ms\x18\a \x01(\x03R\n" +
-	"durationMs\"\x12\n" +
+	"durationMs\x12-\n" +
+	"\x05usage\x18\b \x01(\v2\x17.concertmaster.v1.UsageR\x05usage\x12\x12\n" +
+	"\x04diff\x18\t \x01(\tR\x04diff\x12*\n" +
+	"\x11is_diff_truncated\x18\n" +
+	" \x01(\bR\x0fisDiffTruncated\x12\x19\n" +
+	"\bhas_diff\x18\v \x01(\bR\ahasDiff\x12.\n" +
+	"\x13retry_after_seconds\x18\f \x01(\x03R\x11retryAfterSeconds\"\x12\n" +
 	"\x10CompleteResponse*\xdd\x01\n" +
 	"\n" +
 	"ExitReason\x12\x1b\n" +
@@ -638,22 +735,24 @@ var file_concertmaster_v1_chair_proto_goTypes = []any{
 	(*CompleteRequest)(nil),   // 6: concertmaster.v1.CompleteRequest
 	(*CompleteResponse)(nil),  // 7: concertmaster.v1.CompleteResponse
 	nil,                       // 8: concertmaster.v1.Assignment.EnvEntry
+	(*Usage)(nil),             // 9: concertmaster.v1.Usage
 }
 var file_concertmaster_v1_chair_proto_depIdxs = []int32{
 	8, // 0: concertmaster.v1.Assignment.env:type_name -> concertmaster.v1.Assignment.EnvEntry
 	2, // 1: concertmaster.v1.LeaseResponse.assignments:type_name -> concertmaster.v1.Assignment
 	0, // 2: concertmaster.v1.CompleteRequest.exit_reason:type_name -> concertmaster.v1.ExitReason
-	1, // 3: concertmaster.v1.ChairService.Lease:input_type -> concertmaster.v1.LeaseRequest
-	4, // 4: concertmaster.v1.ChairService.Heartbeat:input_type -> concertmaster.v1.HeartbeatRequest
-	6, // 5: concertmaster.v1.ChairService.Complete:input_type -> concertmaster.v1.CompleteRequest
-	3, // 6: concertmaster.v1.ChairService.Lease:output_type -> concertmaster.v1.LeaseResponse
-	5, // 7: concertmaster.v1.ChairService.Heartbeat:output_type -> concertmaster.v1.HeartbeatResponse
-	7, // 8: concertmaster.v1.ChairService.Complete:output_type -> concertmaster.v1.CompleteResponse
-	6, // [6:9] is the sub-list for method output_type
-	3, // [3:6] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	9, // 3: concertmaster.v1.CompleteRequest.usage:type_name -> concertmaster.v1.Usage
+	1, // 4: concertmaster.v1.ChairService.Lease:input_type -> concertmaster.v1.LeaseRequest
+	4, // 5: concertmaster.v1.ChairService.Heartbeat:input_type -> concertmaster.v1.HeartbeatRequest
+	6, // 6: concertmaster.v1.ChairService.Complete:input_type -> concertmaster.v1.CompleteRequest
+	3, // 7: concertmaster.v1.ChairService.Lease:output_type -> concertmaster.v1.LeaseResponse
+	5, // 8: concertmaster.v1.ChairService.Heartbeat:output_type -> concertmaster.v1.HeartbeatResponse
+	7, // 9: concertmaster.v1.ChairService.Complete:output_type -> concertmaster.v1.CompleteResponse
+	7, // [7:10] is the sub-list for method output_type
+	4, // [4:7] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_concertmaster_v1_chair_proto_init() }
@@ -661,6 +760,7 @@ func file_concertmaster_v1_chair_proto_init() {
 	if File_concertmaster_v1_chair_proto != nil {
 		return
 	}
+	file_concertmaster_v1_common_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

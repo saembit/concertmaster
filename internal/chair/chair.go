@@ -20,7 +20,10 @@ import (
 const (
 	DefaultSlots        = 2
 	DefaultPollInterval = 2 * time.Second
-	maxPollBackoff      = 30 * time.Second
+	// DefaultLeaseWait is how long a lease call may wait on the server for work, and also the most a chair
+	// asks for: it must stay well under the client's 30s timeout, or a part leased at the deadline is lost
+	DefaultLeaseWait = 20 * time.Second
+	maxPollBackoff   = 30 * time.Second
 )
 
 // Options configures a Chair
@@ -32,15 +35,23 @@ type Options struct {
 	Slots        int
 	WorkRoot     string
 	PollInterval time.Duration
+	// LeaseWait is the long poll each lease call asks for; negative turns long polling off
+	LeaseWait time.Duration
+	// CaptureDiffs records what each part changed in its workdir, using git
+	CaptureDiffs bool
+	MaxDiffBytes int
 	Logger       *slog.Logger
 }
 
 // Chair runs parts on this machine
 type Chair struct {
 	opts    Options
+	snap    *snapshotter
 	mu      sync.Mutex
 	running int
 	wg      sync.WaitGroup
+	// slotFreed gets a value whenever a running part ends, so a full chair asks again right away
+	slotFreed chan struct{}
 }
 
 // New validates options and returns a Chair
@@ -57,10 +68,25 @@ func New(opts Options) (*Chair, error) {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
+	if opts.LeaseWait == 0 {
+		opts.LeaseWait = DefaultLeaseWait
+	}
+	if opts.LeaseWait > DefaultLeaseWait {
+		opts.Logger.Warn("lease wait capped", "asked", opts.LeaseWait, "using", DefaultLeaseWait)
+		opts.LeaseWait = DefaultLeaseWait
+	}
 	if err := os.MkdirAll(opts.WorkRoot, 0o750); err != nil {
 		return nil, fmt.Errorf("chair: create work root: %w", err)
 	}
-	return &Chair{opts: opts}, nil
+	c := &Chair{opts: opts, slotFreed: make(chan struct{}, 1)}
+	if opts.CaptureDiffs {
+		snap, err := newSnapshotter(opts.WorkRoot, opts.MaxDiffBytes)
+		if err != nil {
+			opts.Logger.Warn("diff capture off", "err", err)
+		}
+		c.snap = snap
+	}
+	return c, nil
 }
 
 // Run leases and runs parts until ctx ends, then interrupts running parts and waits for their reports
@@ -69,6 +95,10 @@ func (c *Chair) Run(ctx context.Context) error {
 	log.Info("chair started", "slots", c.opts.Slots, "labels", c.opts.Labels, "instruments", c.opts.Instruments.Names())
 	delay := c.opts.PollInterval
 	for {
+		if c.freeSlots() <= 0 {
+			c.waitForSlot(ctx)
+		}
+		asked := time.Now()
 		gotWork, err := c.leaseOnce(ctx)
 		switch {
 		case ctx.Err() != nil:
@@ -81,6 +111,10 @@ func (c *Chair) Run(ctx context.Context) error {
 		case gotWork:
 			delay = c.opts.PollInterval
 			continue
+		case c.opts.LeaseWait > 0 && time.Since(asked) >= c.opts.LeaseWait/2:
+			// The server held the call, so ask again right away
+			delay = c.opts.PollInterval
+			continue
 		default:
 			delay = c.opts.PollInterval
 		}
@@ -88,6 +122,14 @@ func (c *Chair) Run(ctx context.Context) error {
 		case <-ctx.Done():
 		case <-time.After(delay):
 		}
+	}
+}
+
+// waitForSlot blocks until a running part ends or the chair stops
+func (c *Chair) waitForSlot(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+	case <-c.slotFreed:
 	}
 }
 
@@ -99,8 +141,14 @@ func (c *Chair) freeSlots() int {
 
 func (c *Chair) adjustRunning(delta int) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.running += delta
+	c.mu.Unlock()
+	if delta < 0 {
+		select {
+		case c.slotFreed <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // workdirFor returns the per performance scratch dir; sections of one performance on this chair share it

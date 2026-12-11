@@ -50,11 +50,12 @@ type Engine struct {
 	clock    clock.Clock
 	log      *slog.Logger
 	leaseTTL time.Duration
+	queue    *broadcast
 }
 
 // New returns an Engine with defaults filled in
 func New(opts Options) *Engine {
-	e := &Engine{store: opts.Store, clock: opts.Clock, log: opts.Logger, leaseTTL: opts.LeaseTTL}
+	e := &Engine{store: opts.Store, clock: opts.Clock, log: opts.Logger, leaseTTL: opts.LeaseTTL, queue: newBroadcast()}
 	if e.clock == nil {
 		e.clock = clock.Real{}
 	}

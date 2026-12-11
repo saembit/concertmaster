@@ -69,18 +69,18 @@ func startServer(t *testing.T, dbPath, addr string, leaseTTL time.Duration) runn
 }
 
 // startChair runs a chair against addr and returns a function that stops it
-func startChair(t *testing.T, addr, id string) context.CancelFunc {
+func startChair(t *testing.T, addr, id string, extra ...instrument.Instrument) context.CancelFunc {
 	t.Helper()
 	clients, err := client.New(client.Config{ServerURL: "http://" + addr, Token: chairToken})
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := instrument.NewRegistry(instrument.Shell{})
+	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{}}, extra...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ch, err := chair.New(chair.Options{
-		ID: id, Client: clients.Chairs, Instruments: registry, Slots: 2,
+		ID: id, Client: clients.Chairs, Instruments: registry, Slots: 2, CaptureDiffs: true,
 		WorkRoot: t.TempDir(), PollInterval: 50 * time.Millisecond, Logger: quiet,
 	})
 	if err != nil {

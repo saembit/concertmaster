@@ -13,19 +13,25 @@ import (
 
 const partColumns = `seq, id, performance_id, section, attempt, infra_failures, max_attempts, state, instrument, run,
 	env_json, labels_json, timeout_seconds, priority, trigger, chair_id, lease_epoch, lease_expires_at,
-	cancel_wanted, exit_code, failure_class, output_tail, created_at, started_at, ended_at`
+	cancel_wanted, exit_code, failure_class, output_tail, created_at, started_at, ended_at,
+	prompt, model, permissions, feedback, not_before, has_diff, usage_model, tokens_in, tokens_out,
+	tokens_cache_read, tokens_cache_write, cost_micros, rate_limits`
 
 func scanPart(row interface{ Scan(...any) error }) (store.Part, error) {
 	var (
 		p                                store.Part
 		envJSON, labelsJSON              string
-		cancelWanted                     int
+		cancelWanted, hasDiff            int
 		expires, created, started, ended sql.NullInt64
+		notBefore                        sql.NullInt64
 	)
 	err := row.Scan(&p.Seq, &p.ID, &p.PerformanceID, &p.Section, &p.Attempt, &p.InfraFailures, &p.MaxAttempts, &p.State,
 		&p.Instrument, &p.Run, &envJSON, &labelsJSON, &p.TimeoutSeconds, &p.Priority, &p.Trigger,
 		&p.ChairID, &p.LeaseEpoch, &expires, &cancelWanted, &p.ExitCode, &p.FailureClass, &p.OutputTail,
-		&created, &started, &ended)
+		&created, &started, &ended,
+		&p.Prompt, &p.Model, &p.Permissions, &p.Feedback, &notBefore, &hasDiff, &p.Usage.Model,
+		&p.Usage.TokensIn, &p.Usage.TokensOut, &p.Usage.TokensCacheRead, &p.Usage.TokensCacheWrite,
+		&p.Usage.CostMicros, &p.RateLimits)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.Part{}, store.ErrNotFound
 	}
@@ -39,6 +45,8 @@ func scanPart(row interface{ Scan(...any) error }) (store.Part, error) {
 		return store.Part{}, fmt.Errorf("decode labels of part %s: %w", p.ID, err)
 	}
 	p.IsCancelWanted = cancelWanted == 1
+	p.HasDiff = hasDiff == 1
+	p.NotBefore = fromMillis(notBefore)
 	p.LeaseExpiresAt = fromMillis(expires)
 	p.CreatedAt, p.StartedAt, p.EndedAt = fromMillis(created), fromMillis(started), fromMillis(ended)
 	return p, nil
@@ -56,12 +64,13 @@ func (t *tx) InsertPart(ctx context.Context, p store.Part) error {
 	_, err = t.tx.ExecContext(ctx, `INSERT INTO parts (id, performance_id, section, attempt, infra_failures, max_attempts,
 		state, instrument, run, env_json, labels_json, timeout_seconds, priority, trigger, chair_id,
 		lease_epoch, lease_expires_at, cancel_wanted, exit_code, failure_class, output_tail,
-		created_at, started_at, ended_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		created_at, started_at, ended_at, prompt, model, permissions, feedback, not_before)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, p.PerformanceID, p.Section, p.Attempt, p.InfraFailures, p.MaxAttempts, p.State, p.Instrument, p.Run,
 		envJSON, labelsJSON, p.TimeoutSeconds, p.Priority, p.Trigger, p.ChairID, p.LeaseEpoch,
 		toMillis(p.LeaseExpiresAt), boolToInt(p.IsCancelWanted), p.ExitCode, p.FailureClass,
-		p.OutputTail, toMillis(p.CreatedAt), toMillis(p.StartedAt), toMillis(p.EndedAt))
+		p.OutputTail, toMillis(p.CreatedAt), toMillis(p.StartedAt), toMillis(p.EndedAt),
+		p.Prompt, p.Model, p.Permissions, p.Feedback, toMillis(p.NotBefore))
 	if err != nil {
 		return fmt.Errorf("insert part %s: %w", p.ID, err)
 	}
@@ -77,14 +86,16 @@ func (t *tx) ListParts(ctx context.Context, performanceID string) ([]store.Part,
 	return t.queryParts(ctx, `SELECT `+partColumns+` FROM parts WHERE performance_id = ? ORDER BY seq`, performanceID)
 }
 
-func (t *tx) QueuedParts(ctx context.Context, after store.QueueCursor, limit int) ([]store.Part, error) {
+func (t *tx) QueuedParts(ctx context.Context, now time.Time, after store.QueueCursor, limit int) ([]store.Part, error) {
+	const due = ` AND (not_before IS NULL OR not_before <= ?)`
 	if !after.IsSet {
-		return t.queryParts(ctx, `SELECT `+partColumns+` FROM parts WHERE state = ?
-			ORDER BY priority DESC, seq ASC LIMIT ?`, store.PartQueued, limit)
+		return t.queryParts(ctx, `SELECT `+partColumns+` FROM parts WHERE state = ?`+due+`
+			ORDER BY priority DESC, seq ASC LIMIT ?`, store.PartQueued, now.UnixMilli(), limit)
 	}
-	return t.queryParts(ctx, `SELECT `+partColumns+` FROM parts WHERE state = ?
+	return t.queryParts(ctx, `SELECT `+partColumns+` FROM parts WHERE state = ?`+due+`
 		AND (priority < ? OR (priority = ? AND seq > ?))
-		ORDER BY priority DESC, seq ASC LIMIT ?`, store.PartQueued, after.Priority, after.Priority, after.Seq, limit)
+		ORDER BY priority DESC, seq ASC LIMIT ?`, store.PartQueued, now.UnixMilli(),
+		after.Priority, after.Priority, after.Seq, limit)
 }
 
 func (t *tx) ExpiredLeases(ctx context.Context, now time.Time, limit int) ([]store.Part, error) {
@@ -106,11 +117,15 @@ func (t *tx) CountTriggered(ctx context.Context, performanceID, trigger string) 
 func (t *tx) UpdatePart(ctx context.Context, p store.Part, guard store.PartGuard) error {
 	res, err := t.tx.ExecContext(ctx, `UPDATE parts SET attempt = ?, infra_failures = ?, state = ?, instrument = ?, chair_id = ?,
 		lease_epoch = ?, lease_expires_at = ?, cancel_wanted = ?, exit_code = ?, failure_class = ?,
-		output_tail = ?, started_at = ?, ended_at = ?
+		output_tail = ?, started_at = ?, ended_at = ?, feedback = ?, not_before = ?, has_diff = ?,
+		usage_model = ?, tokens_in = ?, tokens_out = ?, tokens_cache_read = ?, tokens_cache_write = ?,
+		cost_micros = ?, rate_limits = ?
 		WHERE id = ? AND state = ? AND lease_epoch = ?`,
 		p.Attempt, p.InfraFailures, p.State, p.Instrument, p.ChairID, p.LeaseEpoch, toMillis(p.LeaseExpiresAt),
 		boolToInt(p.IsCancelWanted), p.ExitCode, p.FailureClass, p.OutputTail, toMillis(p.StartedAt),
-		toMillis(p.EndedAt), p.ID, guard.State, guard.LeaseEpoch)
+		toMillis(p.EndedAt), p.Feedback, toMillis(p.NotBefore), boolToInt(p.HasDiff), p.Usage.Model,
+		p.Usage.TokensIn, p.Usage.TokensOut, p.Usage.TokensCacheRead, p.Usage.TokensCacheWrite,
+		p.Usage.CostMicros, p.RateLimits, p.ID, guard.State, guard.LeaseEpoch)
 	if err != nil {
 		return fmt.Errorf("update part %s: %w", p.ID, err)
 	}

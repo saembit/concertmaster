@@ -22,6 +22,8 @@ type StartRequest struct {
 	IdempotencyKey string
 	CueKind        string
 	Actor          string
+	// Params fill {{ .Params.name }} in section prompts
+	Params map[string]string
 }
 
 // Start validates the score, pins it, creates the performance and enqueues its root sections.
@@ -29,6 +31,9 @@ type StartRequest struct {
 func (e *Engine) Start(ctx context.Context, req StartRequest) (store.Performance, error) {
 	plan, err := score.Compile(req.ScoreYAML)
 	if err != nil {
+		return store.Performance{}, err
+	}
+	if err := validateParams(req.Params); err != nil {
 		return store.Performance{}, err
 	}
 	if req.Project == "" {
@@ -50,7 +55,7 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (store.Performance
 		perf, err = e.createPerformance(ctx, tx, plan, req)
 		return err
 	})
-	return perf, err
+	return perf, e.wakeIf(err)
 }
 
 func findByKey(ctx context.Context, tx store.Tx, key string) (store.Performance, bool, error) {
@@ -75,7 +80,7 @@ func (e *Engine) createPerformance(ctx context.Context, tx store.Tx, plan score.
 	perf := store.Performance{
 		ID: ids.New(ids.PerformancePrefix), Project: req.Project, ScoreName: plan.Score.Name,
 		ScoreHash: plan.Hash, State: store.PerformancePending, Priority: req.Priority,
-		CueKind: req.CueKind, IdempotencyKey: req.IdempotencyKey, CreatedAt: now,
+		CueKind: req.CueKind, IdempotencyKey: req.IdempotencyKey, Params: req.Params, CreatedAt: now,
 	}
 	if err := tx.InsertPerformance(ctx, perf); err != nil {
 		return store.Performance{}, err
@@ -96,7 +101,7 @@ func (e *Engine) newPart(perf store.Performance, sec score.Section, trigger stri
 	return store.Part{
 		ID: ids.New(ids.PartPrefix), PerformanceID: perf.ID, Section: sec.Name, Attempt: 1,
 		MaxAttempts: sec.MaxAttempts, State: store.PartQueued, Instrument: sec.Instrument, Run: sec.Run,
-		Env: sec.Env, Labels: labels, TimeoutSeconds: int64(score.TimeoutOf(sec).Seconds()),
+		Prompt: sec.Prompt, Model: sec.Model, Permissions: sec.Permissions, Env: sec.Env, Labels: labels, TimeoutSeconds: int64(score.TimeoutOf(sec).Seconds()),
 		Priority: perf.Priority, Trigger: trigger, CreatedAt: e.clock.Now(),
 	}
 }

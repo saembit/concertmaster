@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package concertmaster.v1;
 
+import "concertmaster/v1/common.proto";
+
 option go_package = "github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1";
 
 // Chair facing API: chairs pull parts, report liveness and hand back results
@@ -16,6 +18,8 @@ message LeaseRequest {
   int32 free_slots = 2;
   repeated string labels = 3;
   repeated string instruments = 4;
+  // Long poll: hold the call up to this many seconds (max 25) when no part is ready
+  int32 wait_seconds = 5;
 }
 
 // One part handed to a chair, with everything needed to run it
@@ -29,6 +33,12 @@ message Assignment {
   map<string, string> env = 7;
   int64 timeout_seconds = 8;
   int64 lease_ttl_seconds = 9;
+  // Rendered prompt for agent instruments
+  string prompt = 10;
+  string model = 11;
+  // Permission policy for agent tools: read_only, edit or full
+  string permissions = 12;
+  int32 attempt = 13;
 }
 
 message LeaseResponse {
@@ -67,6 +77,13 @@ message CompleteRequest {
   int32 exit_code = 5;
   string output_tail = 6;
   int64 duration_ms = 7;
+  Usage usage = 8;
+  // Unified diff of what the part changed in its workdir, capped by the chair
+  string diff = 9;
+  bool is_diff_truncated = 10;
+  bool has_diff = 11;
+  // Rate limited runs: how long the instrument says to wait
+  int64 retry_after_seconds = 12;
 }
 
 message CompleteResponse {}

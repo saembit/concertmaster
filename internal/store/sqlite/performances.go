@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -10,21 +11,25 @@ import (
 )
 
 const performanceColumns = `id, project, score_name, score_hash, state, priority, cue_kind,
-	idempotency_key, created_at, started_at, ended_at`
+	idempotency_key, created_at, started_at, ended_at, params_json`
 
 func scanPerformance(row interface{ Scan(...any) error }) (store.Performance, error) {
 	var (
 		p                         store.Performance
 		key                       sql.NullString
 		created, started, stopped sql.NullInt64
+		paramsJSON                string
 	)
 	err := row.Scan(&p.ID, &p.Project, &p.ScoreName, &p.ScoreHash, &p.State, &p.Priority,
-		&p.CueKind, &key, &created, &started, &stopped)
+		&p.CueKind, &key, &created, &started, &stopped, &paramsJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.Performance{}, store.ErrNotFound
 	}
 	if err != nil {
 		return store.Performance{}, fmt.Errorf("scan performance: %w", err)
+	}
+	if err := json.Unmarshal([]byte(paramsJSON), &p.Params); err != nil {
+		return store.Performance{}, fmt.Errorf("decode params of performance %s: %w", p.ID, err)
 	}
 	p.IdempotencyKey = key.String
 	p.CreatedAt, p.StartedAt, p.EndedAt = fromMillis(created), fromMillis(started), fromMillis(stopped)
@@ -32,10 +37,14 @@ func scanPerformance(row interface{ Scan(...any) error }) (store.Performance, er
 }
 
 func (t *tx) InsertPerformance(ctx context.Context, p store.Performance) error {
-	_, err := t.tx.ExecContext(ctx, `INSERT INTO performances (`+performanceColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	paramsJSON, err := marshalJSON(nonNilEnv(p.Params))
+	if err != nil {
+		return err
+	}
+	_, err = t.tx.ExecContext(ctx, `INSERT INTO performances (`+performanceColumns+`)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, p.Project, p.ScoreName, p.ScoreHash, p.State, p.Priority, p.CueKind,
-		nullString(p.IdempotencyKey), toMillis(p.CreatedAt), toMillis(p.StartedAt), toMillis(p.EndedAt))
+		nullString(p.IdempotencyKey), toMillis(p.CreatedAt), toMillis(p.StartedAt), toMillis(p.EndedAt), paramsJSON)
 	if err != nil {
 		return fmt.Errorf("insert performance %s: %w", p.ID, err)
 	}

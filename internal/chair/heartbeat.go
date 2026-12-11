@@ -49,10 +49,19 @@ func (c *Chair) heartbeat(ctx context.Context, a *cmv1.Assignment, stopRun conte
 }
 
 // report sends the result, retrying transient failures until ctx ends; a stale lease ends it quietly
-func (c *Chair) report(ctx context.Context, a *cmv1.Assignment, reason cmv1.ExitReason, result instrument.Result, log *slog.Logger) {
+func (c *Chair) report(ctx context.Context, a *cmv1.Assignment, reason cmv1.ExitReason, result instrument.Result, diff *diffResult, log *slog.Logger) {
+	u := result.Usage
 	msg := &cmv1.CompleteRequest{
 		ChairId: c.opts.ID, PartId: a.PartId, LeaseEpoch: a.LeaseEpoch, ExitReason: reason,
 		ExitCode: convert.Int32(result.ExitCode), OutputTail: result.Output, DurationMs: result.Duration.Milliseconds(),
+		Usage: &cmv1.Usage{
+			Model: u.Model, TokensIn: u.TokensIn, TokensOut: u.TokensOut, TokensCacheRead: u.TokensCacheRead,
+			TokensCacheWrite: u.TokensCacheWrite, CostMicros: u.CostMicros,
+		},
+		RetryAfterSeconds: int64(result.RetryAfter / time.Second),
+	}
+	if diff != nil {
+		msg.HasDiff, msg.Diff, msg.IsDiffTruncated = true, diff.content, diff.isTruncated
 	}
 	backoff := completeBackoff
 	for attempt := 1; attempt <= completeAttempts; attempt++ {

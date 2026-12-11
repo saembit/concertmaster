@@ -43,6 +43,9 @@ const (
 	// PerformanceServiceCancelProcedure is the fully-qualified name of the PerformanceService's Cancel
 	// RPC.
 	PerformanceServiceCancelProcedure = "/concertmaster.v1.PerformanceService/Cancel"
+	// PerformanceServiceGetDiffProcedure is the fully-qualified name of the PerformanceService's
+	// GetDiff RPC.
+	PerformanceServiceGetDiffProcedure = "/concertmaster.v1.PerformanceService/GetDiff"
 )
 
 // PerformanceServiceClient is a client for the concertmaster.v1.PerformanceService service.
@@ -51,6 +54,7 @@ type PerformanceServiceClient interface {
 	Get(context.Context, *connect.Request[v1.GetPerformanceRequest]) (*connect.Response[v1.GetPerformanceResponse], error)
 	List(context.Context, *connect.Request[v1.ListPerformancesRequest]) (*connect.Response[v1.ListPerformancesResponse], error)
 	Cancel(context.Context, *connect.Request[v1.CancelPerformanceRequest]) (*connect.Response[v1.CancelPerformanceResponse], error)
+	GetDiff(context.Context, *connect.Request[v1.GetDiffRequest]) (*connect.Response[v1.GetDiffResponse], error)
 }
 
 // NewPerformanceServiceClient constructs a client for the concertmaster.v1.PerformanceService
@@ -88,6 +92,12 @@ func NewPerformanceServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(performanceServiceMethods.ByName("Cancel")),
 			connect.WithClientOptions(opts...),
 		),
+		getDiff: connect.NewClient[v1.GetDiffRequest, v1.GetDiffResponse](
+			httpClient,
+			baseURL+PerformanceServiceGetDiffProcedure,
+			connect.WithSchema(performanceServiceMethods.ByName("GetDiff")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -97,6 +107,7 @@ type performanceServiceClient struct {
 	get     *connect.Client[v1.GetPerformanceRequest, v1.GetPerformanceResponse]
 	list    *connect.Client[v1.ListPerformancesRequest, v1.ListPerformancesResponse]
 	cancel  *connect.Client[v1.CancelPerformanceRequest, v1.CancelPerformanceResponse]
+	getDiff *connect.Client[v1.GetDiffRequest, v1.GetDiffResponse]
 }
 
 // Perform calls concertmaster.v1.PerformanceService.Perform.
@@ -119,6 +130,11 @@ func (c *performanceServiceClient) Cancel(ctx context.Context, req *connect.Requ
 	return c.cancel.CallUnary(ctx, req)
 }
 
+// GetDiff calls concertmaster.v1.PerformanceService.GetDiff.
+func (c *performanceServiceClient) GetDiff(ctx context.Context, req *connect.Request[v1.GetDiffRequest]) (*connect.Response[v1.GetDiffResponse], error) {
+	return c.getDiff.CallUnary(ctx, req)
+}
+
 // PerformanceServiceHandler is an implementation of the concertmaster.v1.PerformanceService
 // service.
 type PerformanceServiceHandler interface {
@@ -126,6 +142,7 @@ type PerformanceServiceHandler interface {
 	Get(context.Context, *connect.Request[v1.GetPerformanceRequest]) (*connect.Response[v1.GetPerformanceResponse], error)
 	List(context.Context, *connect.Request[v1.ListPerformancesRequest]) (*connect.Response[v1.ListPerformancesResponse], error)
 	Cancel(context.Context, *connect.Request[v1.CancelPerformanceRequest]) (*connect.Response[v1.CancelPerformanceResponse], error)
+	GetDiff(context.Context, *connect.Request[v1.GetDiffRequest]) (*connect.Response[v1.GetDiffResponse], error)
 }
 
 // NewPerformanceServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -159,6 +176,12 @@ func NewPerformanceServiceHandler(svc PerformanceServiceHandler, opts ...connect
 		connect.WithSchema(performanceServiceMethods.ByName("Cancel")),
 		connect.WithHandlerOptions(opts...),
 	)
+	performanceServiceGetDiffHandler := connect.NewUnaryHandler(
+		PerformanceServiceGetDiffProcedure,
+		svc.GetDiff,
+		connect.WithSchema(performanceServiceMethods.ByName("GetDiff")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/concertmaster.v1.PerformanceService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PerformanceServicePerformProcedure:
@@ -169,6 +192,8 @@ func NewPerformanceServiceHandler(svc PerformanceServiceHandler, opts ...connect
 			performanceServiceListHandler.ServeHTTP(w, r)
 		case PerformanceServiceCancelProcedure:
 			performanceServiceCancelHandler.ServeHTTP(w, r)
+		case PerformanceServiceGetDiffProcedure:
+			performanceServiceGetDiffHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -192,4 +217,8 @@ func (UnimplementedPerformanceServiceHandler) List(context.Context, *connect.Req
 
 func (UnimplementedPerformanceServiceHandler) Cancel(context.Context, *connect.Request[v1.CancelPerformanceRequest]) (*connect.Response[v1.CancelPerformanceResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("concertmaster.v1.PerformanceService.Cancel is not implemented"))
+}
+
+func (UnimplementedPerformanceServiceHandler) GetDiff(context.Context, *connect.Request[v1.GetDiffRequest]) (*connect.Response[v1.GetDiffResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("concertmaster.v1.PerformanceService.GetDiff is not implemented"))
 }

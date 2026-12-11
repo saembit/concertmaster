@@ -107,3 +107,43 @@ func TestGotoUpstreamAccepted(t *testing.T) {
 		t.Fatalf("indirect upstream and self goto rejected: %v", err)
 	}
 }
+
+func TestAgentSectionValidation(t *testing.T) {
+	cases := []struct {
+		name, yaml, want string
+	}{
+		{"agent without prompt", "name: a\nsections:\n  - {name: x, instrument: claude-code}\n", "prompt: required"},
+		{"bad permissions", "name: a\nsections:\n  - {name: x, instrument: codex, prompt: hi, permissions: root}\n", "permissions"},
+		{"bad template", "name: a\nsections:\n  - {name: x, instrument: codex, prompt: '{{ .Params.x'}\n", "template"},
+		{"bad model", "name: a\nsections:\n  - {name: x, instrument: codex, prompt: hi, model: 'a b'}\n", "model"},
+		{"custom without work", "name: a\nsections:\n  - {name: x, instrument: mine}\n", "set run or prompt"},
+	}
+	for _, c := range cases {
+		_, err := Parse([]byte(c.yaml))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want %q", c.name, err, c.want)
+		}
+	}
+	s, err := Parse([]byte("name: a\nsections:\n  - {name: x, instrument: claude-code, prompt: 'Fix {{ .Params.issue }}', model: claude-sonnet-4-5}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Sections[0].Permissions != PermissionsEdit {
+		t.Fatalf("default permissions %q", s.Sections[0].Permissions)
+	}
+}
+
+func TestRenderPrompt(t *testing.T) {
+	got, err := RenderPrompt("Fix {{ .Params.issue }} ({{ .Params.missing }})", PromptData{Params: map[string]string{"issue": "#7"}})
+	if err != nil || got != "Fix #7 ()" {
+		t.Fatalf("got %q err %v", got, err)
+	}
+	got, err = RenderPrompt("Fix it", PromptData{Feedback: "tests failed"})
+	if err != nil || !strings.Contains(got, "tests failed") || !strings.HasPrefix(got, "Fix it") {
+		t.Fatalf("feedback not appended: %q", got)
+	}
+	got, err = RenderPrompt("Fix it. Last time: {{ .Feedback }}", PromptData{Feedback: "boom"})
+	if err != nil || got != "Fix it. Last time: boom" {
+		t.Fatalf("explicit feedback: %q", got)
+	}
+}

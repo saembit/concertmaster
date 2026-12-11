@@ -21,6 +21,7 @@ func newPerformCommand(g *globalFlags) *cobra.Command {
 		priority int32
 		key      string
 		isWait   bool
+		params   map[string]string
 	)
 	cmd := &cobra.Command{
 		Use:   "perform <score.yaml>",
@@ -35,7 +36,7 @@ func newPerformCommand(g *globalFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			req := &cmv1.PerformRequest{Project: project, ScoreYaml: string(source), Priority: priority, IdempotencyKey: key}
+			req := &cmv1.PerformRequest{Project: project, ScoreYaml: string(source), Priority: priority, IdempotencyKey: key, Params: params}
 			resp, err := clients.Performances.Perform(cmd.Context(), connect.NewRequest(req))
 			if err != nil {
 				return explain(err)
@@ -68,6 +69,7 @@ func newPerformCommand(g *globalFlags) *cobra.Command {
 	flags.Int32Var(&priority, "priority", 0, "higher runs first")
 	flags.StringVar(&key, "key", "", "idempotency key; the same key returns the first performance")
 	flags.BoolVar(&isWait, "wait", false, "wait until the performance ends and print the result")
+	flags.StringToStringVarP(&params, "param", "p", nil, "prompt values as name=value, read in prompts as {{ .Params.name }}; repeatable")
 	return cmd
 }
 

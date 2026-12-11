@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -35,8 +36,10 @@ type Options struct {
 
 // Server is the control plane process
 type Server struct {
-	opts    Options
-	handler http.Handler
+	opts     Options
+	handler  http.Handler
+	stopping chan struct{}
+	stopOnce sync.Once
 }
 
 // New builds the HTTP handler and validates options
@@ -54,13 +57,14 @@ func New(opts Options) (*Server, error) {
 		opts.SweepInterval = DefaultSweepInterval
 	}
 	interceptors := connect.WithInterceptors(authInterceptor(opts.Tokens))
+	stopping := make(chan struct{})
 	mux := http.NewServeMux()
 	mux.Handle(cmv1connect.NewPerformanceServiceHandler(&performanceHandler{eng: opts.Engine, log: opts.Logger}, interceptors))
-	mux.Handle(cmv1connect.NewChairServiceHandler(&chairHandler{eng: opts.Engine, log: opts.Logger}, interceptors))
+	mux.Handle(cmv1connect.NewChairServiceHandler(&chairHandler{eng: opts.Engine, log: opts.Logger, stopping: stopping}, interceptors))
 	mux.Handle(cmv1connect.NewScoreServiceHandler(scoreHandler{}, interceptors))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
-	return &Server{opts: opts, handler: mux}, nil
+	return &Server{opts: opts, handler: mux, stopping: stopping}, nil
 }
 
 // Handler exposes the HTTP handler, for tests and embedding
@@ -82,6 +86,8 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	})
 	group.Go(func() error {
 		<-groupCtx.Done()
+		// End long polls first, or Shutdown would wait out every held lease call
+		s.stopOnce.Do(func() { close(s.stopping) })
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 		defer cancel()
 		return httpServer.Shutdown(shutdownCtx)

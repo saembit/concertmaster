@@ -46,6 +46,22 @@ message Part {
   google.protobuf.Timestamp ended_at = 14;
   int32 infra_failures = 15;
   int32 max_attempts = 16;
+  // Usage summed over every attempt of this part
+  Usage usage = 17;
+  // Set when the part captured a diff of its workdir; read it with PerformanceService.GetDiff
+  bool has_diff = 18;
+  google.protobuf.Timestamp not_before = 19;
+}
+
+// Tokens and cost one instrument run spent
+message Usage {
+  string model = 1;
+  int64 tokens_in = 2;
+  int64 tokens_out = 3;
+  int64 tokens_cache_read = 4;
+  int64 tokens_cache_write = 5;
+  // Cost in millionths of a US dollar, when the instrument reports one
+  int64 cost_micros = 6;
 }
 
 message Performance {
@@ -60,4 +76,7 @@ message Performance {
   google.protobuf.Timestamp created_at = 9;
   google.protobuf.Timestamp started_at = 10;
   google.protobuf.Timestamp ended_at = 11;
+  map<string, string> params = 12;
+  // Usage summed over every part
+  Usage usage = 13;
 }

@@ -40,3 +40,14 @@ func (e *Engine) List(ctx context.Context, f store.ListFilter) ([]store.Performa
 	})
 	return out, err
 }
+
+// GetDiff returns the diff a part's attempt captured; attempt 0 means the latest
+func (e *Engine) GetDiff(ctx context.Context, partID string, attempt int) (store.Diff, error) {
+	var diff store.Diff
+	err := e.store.WithTx(ctx, func(tx store.Tx) error {
+		var err error
+		diff, err = tx.GetDiff(ctx, partID, attempt)
+		return mapNotFound(err)
+	})
+	return diff, err
+}

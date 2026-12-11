@@ -248,6 +248,8 @@ Git carries the workspace between chairs.
 - At the end, the chair commits the work and pushes it to `refs/cm/perf/<perf_id>/<section>` on the **concertmaster git relay**, a bare repo per project on the server that is served over smart HTTP and authenticated with the chair token. Then the `diff` motif records base and head SHAs.
 - The final output section pushes the last ref to GitHub as a branch and opens the PR. Only that section holds push credentials for GitHub.
 
+Until the relay lands (M3), M2 chairs capture the diff motif locally: before a part runs, the chair commits its scratch workdir into a snapshot repo kept outside it (`<work root>/.cm-snapshots/<perf>.git`, used through `--git-dir` and `--work-tree`, so a repository the section checked out is never touched). After the part it diffs against that baseline, commits, and sends the diff (capped, 1 MiB by default) with its result. The server keeps one diff per attempt.
+
 This means a section can run on a different machine than the previous one, chairs never need GitHub credentials to hand work to each other, and every checkpoint is a git object you can inspect and diff.
 
 ### 7.5 Engine interface
@@ -681,7 +683,7 @@ Shipped artifacts: GitHub releases (static pure-Go binaries for every platform),
 
 ## 23. Open questions
 
-1. ACP Go SDK status at M2: use it or write a thin client?
+1. ~~ACP Go SDK status at M2: use it or write a thin client?~~ Resolved in M2: `github.com/coder/acp-go-sdk` (Apache-2.0). Its model selection is a session config option, which `claude-code-acp` doesn't offer yet, so claude-code also gets `ANTHROPIC_MODEL`.
 2. Git relay: embed a smart HTTP server (`go-git` server side) or shell out to `git http-backend`?
 3. Discord identity linking flow for two-way chatops.
 4. Default chair capacity per instrument (agent CLIs are memory heavy; probe RAM?).

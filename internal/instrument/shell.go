@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -109,10 +110,22 @@ func exitCode(cmd *exec.Cmd) int {
 	return cmd.ProcessState.ExitCode()
 }
 
+// secretEnv are the chair's own credentials; a part, and any agent in it, must never see them
+var secretEnv = map[string]bool{"CM_CHAIR_TOKEN": true, "CM_OPERATOR_TOKEN": true, "CM_TOKEN": true}
+
+// mergeEnv is the chair's environment minus its secrets, plus the section's env
 func mergeEnv(extra map[string]string) []string {
-	env := os.Environ()
+	env := make([]string, 0, len(extra)+32)
+	for _, kv := range os.Environ() {
+		key, _, _ := strings.Cut(kv, "=")
+		if !secretEnv[key] {
+			env = append(env, kv)
+		}
+	}
 	for k, v := range extra {
-		env = append(env, k+"="+v)
+		if !secretEnv[k] {
+			env = append(env, k+"="+v)
+		}
 	}
 	return env
 }

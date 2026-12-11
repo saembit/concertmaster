@@ -28,8 +28,10 @@ type PerformRequest struct {
 	Priority  int32                  `protobuf:"varint,3,opt,name=priority,proto3" json:"priority,omitempty"`
 	// Same key twice returns the first performance instead of starting another
 	IdempotencyKey string `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Values for {{ .Params.name }} in section prompts
+	Params        map[string]string `protobuf:"bytes,5,rep,name=params,proto3" json:"params,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PerformRequest) Reset() {
@@ -88,6 +90,13 @@ func (x *PerformRequest) GetIdempotencyKey() string {
 		return x.IdempotencyKey
 	}
 	return ""
+}
+
+func (x *PerformRequest) GetParams() map[string]string {
+	if x != nil {
+		return x.Params
+	}
+	return nil
 }
 
 type PerformResponse struct {
@@ -422,17 +431,151 @@ func (x *CancelPerformanceResponse) GetPerformance() *Performance {
 	return nil
 }
 
+type GetDiffRequest struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	PartId string                 `protobuf:"bytes,1,opt,name=part_id,json=partId,proto3" json:"part_id,omitempty"`
+	// Attempt to read; 0 means the latest attempt that captured a diff
+	Attempt       int32 `protobuf:"varint,2,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDiffRequest) Reset() {
+	*x = GetDiffRequest{}
+	mi := &file_concertmaster_v1_performance_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDiffRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDiffRequest) ProtoMessage() {}
+
+func (x *GetDiffRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_performance_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDiffRequest.ProtoReflect.Descriptor instead.
+func (*GetDiffRequest) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_performance_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *GetDiffRequest) GetPartId() string {
+	if x != nil {
+		return x.PartId
+	}
+	return ""
+}
+
+func (x *GetDiffRequest) GetAttempt() int32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
+type GetDiffResponse struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	PartId  string                 `protobuf:"bytes,1,opt,name=part_id,json=partId,proto3" json:"part_id,omitempty"`
+	Attempt int32                  `protobuf:"varint,2,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	Diff    string                 `protobuf:"bytes,3,opt,name=diff,proto3" json:"diff,omitempty"`
+	// Set when the chair cut the diff at its size cap
+	IsTruncated   bool  `protobuf:"varint,4,opt,name=is_truncated,json=isTruncated,proto3" json:"is_truncated,omitempty"`
+	SizeBytes     int64 `protobuf:"varint,5,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDiffResponse) Reset() {
+	*x = GetDiffResponse{}
+	mi := &file_concertmaster_v1_performance_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDiffResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDiffResponse) ProtoMessage() {}
+
+func (x *GetDiffResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_performance_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDiffResponse.ProtoReflect.Descriptor instead.
+func (*GetDiffResponse) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_performance_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GetDiffResponse) GetPartId() string {
+	if x != nil {
+		return x.PartId
+	}
+	return ""
+}
+
+func (x *GetDiffResponse) GetAttempt() int32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
+func (x *GetDiffResponse) GetDiff() string {
+	if x != nil {
+		return x.Diff
+	}
+	return ""
+}
+
+func (x *GetDiffResponse) GetIsTruncated() bool {
+	if x != nil {
+		return x.IsTruncated
+	}
+	return false
+}
+
+func (x *GetDiffResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
 var File_concertmaster_v1_performance_proto protoreflect.FileDescriptor
 
 const file_concertmaster_v1_performance_proto_rawDesc = "" +
 	"\n" +
-	"\"concertmaster/v1/performance.proto\x12\x10concertmaster.v1\x1a\x1dconcertmaster/v1/common.proto\"\x8e\x01\n" +
+	"\"concertmaster/v1/performance.proto\x12\x10concertmaster.v1\x1a\x1dconcertmaster/v1/common.proto\"\x8f\x02\n" +
 	"\x0ePerformRequest\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x12\x1d\n" +
 	"\n" +
 	"score_yaml\x18\x02 \x01(\tR\tscoreYaml\x12\x1a\n" +
 	"\bpriority\x18\x03 \x01(\x05R\bpriority\x12'\n" +
-	"\x0fidempotency_key\x18\x04 \x01(\tR\x0eidempotencyKey\"R\n" +
+	"\x0fidempotency_key\x18\x04 \x01(\tR\x0eidempotencyKey\x12D\n" +
+	"\x06params\x18\x05 \x03(\v2,.concertmaster.v1.PerformRequest.ParamsEntryR\x06params\x1a9\n" +
+	"\vParamsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"R\n" +
 	"\x0fPerformResponse\x12?\n" +
 	"\vperformance\x18\x01 \x01(\v2\x1d.concertmaster.v1.PerformanceR\vperformance\"'\n" +
 	"\x15GetPerformanceRequest\x12\x0e\n" +
@@ -450,12 +593,23 @@ const file_concertmaster_v1_performance_proto_rawDesc = "" +
 	"\x18CancelPerformanceRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\\\n" +
 	"\x19CancelPerformanceResponse\x12?\n" +
-	"\vperformance\x18\x01 \x01(\v2\x1d.concertmaster.v1.PerformanceR\vperformance2\x80\x03\n" +
+	"\vperformance\x18\x01 \x01(\v2\x1d.concertmaster.v1.PerformanceR\vperformance\"C\n" +
+	"\x0eGetDiffRequest\x12\x17\n" +
+	"\apart_id\x18\x01 \x01(\tR\x06partId\x12\x18\n" +
+	"\aattempt\x18\x02 \x01(\x05R\aattempt\"\x9a\x01\n" +
+	"\x0fGetDiffResponse\x12\x17\n" +
+	"\apart_id\x18\x01 \x01(\tR\x06partId\x12\x18\n" +
+	"\aattempt\x18\x02 \x01(\x05R\aattempt\x12\x12\n" +
+	"\x04diff\x18\x03 \x01(\tR\x04diff\x12!\n" +
+	"\fis_truncated\x18\x04 \x01(\bR\visTruncated\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x05 \x01(\x03R\tsizeBytes2\xd0\x03\n" +
 	"\x12PerformanceService\x12N\n" +
 	"\aPerform\x12 .concertmaster.v1.PerformRequest\x1a!.concertmaster.v1.PerformResponse\x12X\n" +
 	"\x03Get\x12'.concertmaster.v1.GetPerformanceRequest\x1a(.concertmaster.v1.GetPerformanceResponse\x12]\n" +
 	"\x04List\x12).concertmaster.v1.ListPerformancesRequest\x1a*.concertmaster.v1.ListPerformancesResponse\x12a\n" +
-	"\x06Cancel\x12*.concertmaster.v1.CancelPerformanceRequest\x1a+.concertmaster.v1.CancelPerformanceResponseB<Z:github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1b\x06proto3"
+	"\x06Cancel\x12*.concertmaster.v1.CancelPerformanceRequest\x1a+.concertmaster.v1.CancelPerformanceResponse\x12N\n" +
+	"\aGetDiff\x12 .concertmaster.v1.GetDiffRequest\x1a!.concertmaster.v1.GetDiffResponseB<Z:github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1b\x06proto3"
 
 var (
 	file_concertmaster_v1_performance_proto_rawDescOnce sync.Once
@@ -469,7 +623,7 @@ func file_concertmaster_v1_performance_proto_rawDescGZIP() []byte {
 	return file_concertmaster_v1_performance_proto_rawDescData
 }
 
-var file_concertmaster_v1_performance_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_concertmaster_v1_performance_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_concertmaster_v1_performance_proto_goTypes = []any{
 	(*PerformRequest)(nil),            // 0: concertmaster.v1.PerformRequest
 	(*PerformResponse)(nil),           // 1: concertmaster.v1.PerformResponse
@@ -479,26 +633,32 @@ var file_concertmaster_v1_performance_proto_goTypes = []any{
 	(*ListPerformancesResponse)(nil),  // 5: concertmaster.v1.ListPerformancesResponse
 	(*CancelPerformanceRequest)(nil),  // 6: concertmaster.v1.CancelPerformanceRequest
 	(*CancelPerformanceResponse)(nil), // 7: concertmaster.v1.CancelPerformanceResponse
-	(*Performance)(nil),               // 8: concertmaster.v1.Performance
+	(*GetDiffRequest)(nil),            // 8: concertmaster.v1.GetDiffRequest
+	(*GetDiffResponse)(nil),           // 9: concertmaster.v1.GetDiffResponse
+	nil,                               // 10: concertmaster.v1.PerformRequest.ParamsEntry
+	(*Performance)(nil),               // 11: concertmaster.v1.Performance
 }
 var file_concertmaster_v1_performance_proto_depIdxs = []int32{
-	8, // 0: concertmaster.v1.PerformResponse.performance:type_name -> concertmaster.v1.Performance
-	8, // 1: concertmaster.v1.GetPerformanceResponse.performance:type_name -> concertmaster.v1.Performance
-	8, // 2: concertmaster.v1.ListPerformancesResponse.performances:type_name -> concertmaster.v1.Performance
-	8, // 3: concertmaster.v1.CancelPerformanceResponse.performance:type_name -> concertmaster.v1.Performance
-	0, // 4: concertmaster.v1.PerformanceService.Perform:input_type -> concertmaster.v1.PerformRequest
-	2, // 5: concertmaster.v1.PerformanceService.Get:input_type -> concertmaster.v1.GetPerformanceRequest
-	4, // 6: concertmaster.v1.PerformanceService.List:input_type -> concertmaster.v1.ListPerformancesRequest
-	6, // 7: concertmaster.v1.PerformanceService.Cancel:input_type -> concertmaster.v1.CancelPerformanceRequest
-	1, // 8: concertmaster.v1.PerformanceService.Perform:output_type -> concertmaster.v1.PerformResponse
-	3, // 9: concertmaster.v1.PerformanceService.Get:output_type -> concertmaster.v1.GetPerformanceResponse
-	5, // 10: concertmaster.v1.PerformanceService.List:output_type -> concertmaster.v1.ListPerformancesResponse
-	7, // 11: concertmaster.v1.PerformanceService.Cancel:output_type -> concertmaster.v1.CancelPerformanceResponse
-	8, // [8:12] is the sub-list for method output_type
-	4, // [4:8] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	10, // 0: concertmaster.v1.PerformRequest.params:type_name -> concertmaster.v1.PerformRequest.ParamsEntry
+	11, // 1: concertmaster.v1.PerformResponse.performance:type_name -> concertmaster.v1.Performance
+	11, // 2: concertmaster.v1.GetPerformanceResponse.performance:type_name -> concertmaster.v1.Performance
+	11, // 3: concertmaster.v1.ListPerformancesResponse.performances:type_name -> concertmaster.v1.Performance
+	11, // 4: concertmaster.v1.CancelPerformanceResponse.performance:type_name -> concertmaster.v1.Performance
+	0,  // 5: concertmaster.v1.PerformanceService.Perform:input_type -> concertmaster.v1.PerformRequest
+	2,  // 6: concertmaster.v1.PerformanceService.Get:input_type -> concertmaster.v1.GetPerformanceRequest
+	4,  // 7: concertmaster.v1.PerformanceService.List:input_type -> concertmaster.v1.ListPerformancesRequest
+	6,  // 8: concertmaster.v1.PerformanceService.Cancel:input_type -> concertmaster.v1.CancelPerformanceRequest
+	8,  // 9: concertmaster.v1.PerformanceService.GetDiff:input_type -> concertmaster.v1.GetDiffRequest
+	1,  // 10: concertmaster.v1.PerformanceService.Perform:output_type -> concertmaster.v1.PerformResponse
+	3,  // 11: concertmaster.v1.PerformanceService.Get:output_type -> concertmaster.v1.GetPerformanceResponse
+	5,  // 12: concertmaster.v1.PerformanceService.List:output_type -> concertmaster.v1.ListPerformancesResponse
+	7,  // 13: concertmaster.v1.PerformanceService.Cancel:output_type -> concertmaster.v1.CancelPerformanceResponse
+	9,  // 14: concertmaster.v1.PerformanceService.GetDiff:output_type -> concertmaster.v1.GetDiffResponse
+	10, // [10:15] is the sub-list for method output_type
+	5,  // [5:10] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_concertmaster_v1_performance_proto_init() }
@@ -513,7 +673,7 @@ func file_concertmaster_v1_performance_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_concertmaster_v1_performance_proto_rawDesc), len(file_concertmaster_v1_performance_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

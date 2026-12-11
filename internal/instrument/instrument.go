@@ -18,15 +18,40 @@ const (
 	ReasonTimeout   Reason = "timeout"
 	ReasonCancelled Reason = "cancelled"
 	ReasonCrashed   Reason = "crashed"
+	// ReasonRateLimited means the provider refused for quota; the part waits and does not spend an attempt
+	ReasonRateLimited Reason = "rate_limited"
+)
+
+// Permission policies for agent tools, matching score.Permissions*
+const (
+	PermissionsReadOnly = "read_only"
+	PermissionsEdit     = "edit"
+	PermissionsFull     = "full"
 )
 
 // RunRequest is everything an instrument needs to run one part
 type RunRequest struct {
 	PartID  string
+	Attempt int
 	Workdir string
 	Run     string
-	Env     map[string]string
-	Timeout time.Duration
+	// Prompt is the rendered section prompt, for agent instruments
+	Prompt string
+	Model  string
+	// Permissions is read_only, edit or full; empty means edit
+	Permissions string
+	Env         map[string]string
+	Timeout     time.Duration
+}
+
+// Usage is what one run spent, as far as the instrument can tell
+type Usage struct {
+	Model            string
+	TokensIn         int64
+	TokensOut        int64
+	TokensCacheRead  int64
+	TokensCacheWrite int64
+	CostMicros       int64
 }
 
 // Result is what an instrument reports back
@@ -35,6 +60,9 @@ type Result struct {
 	ExitCode int
 	Output   string
 	Duration time.Duration
+	Usage    Usage
+	// RetryAfter is the provider's hint when Reason is ReasonRateLimited, zero when it gave none
+	RetryAfter time.Duration
 }
 
 // Instrument runs parts. Run must return when ctx is cancelled, reporting ReasonCancelled

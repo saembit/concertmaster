@@ -1,0 +1,32 @@
+# An agent writes the change, a shell section tests it, and a failing test loops back to the agent
+# with the test output appended to its prompt. Run it with:
+#   cm perform examples/scores/fix-issue.yaml -p task="add a /healthz endpoint" --wait
+name: fix-issue
+sections:
+  - name: code
+    instrument: claude-code
+    model: sonnet
+    permissions: edit
+    timeout: 20m
+    max_attempts: 2
+    prompt: |
+      You are working in a Go repository in the current directory.
+      Task: {{ .Params.task }}
+      Keep the change small, add a test for it, and do not touch unrelated files.
+
+  - name: test
+    instrument: shell
+    needs: [code]
+    timeout: 10m
+    run: go test ./...
+    on_fail:
+      goto: code
+      max_loops: 3
+
+  - name: review
+    instrument: codex
+    needs: [test]
+    permissions: read_only
+    prompt: |
+      Review the uncommitted changes in this repository for bugs and missing tests.
+      Reply with a short list of findings, or "LGTM" if there are none.

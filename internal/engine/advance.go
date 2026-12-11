@@ -11,7 +11,7 @@ import (
 // Advance re-evaluates one performance: enqueue ready sections or finish it.
 // Safe to call any time; used by the recovery sweep
 func (e *Engine) Advance(ctx context.Context, performanceID string) error {
-	return e.store.WithTx(ctx, func(tx store.Tx) error {
+	return e.wakeIf(e.store.WithTx(ctx, func(tx store.Tx) error {
 		perf, err := tx.GetPerformance(ctx, performanceID)
 		if err != nil {
 			return mapNotFound(err)
@@ -24,7 +24,7 @@ func (e *Engine) Advance(ctx context.Context, performanceID string) error {
 			return err
 		}
 		return e.advance(ctx, tx, perf, plan)
-	})
+	}))
 }
 
 // SweepActive advances every unfinished performance, which repairs anything a crash left half done

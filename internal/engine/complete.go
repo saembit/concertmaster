@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/saembit/concertmaster/internal/score"
 	"github.com/saembit/concertmaster/internal/store"
@@ -33,6 +34,18 @@ const (
 	ClassInterrupted = "interrupted"
 )
 
+// Rate limit backoff when the instrument gives no hint: 5m, then 15m, then hourly
+var rateLimitBackoff = []time.Duration{5 * time.Minute, 15 * time.Minute, 60 * time.Minute}
+
+// MaxRateLimitWaits bounds quota waits per part; with hourly steps that covers a multi hour provider window
+const MaxRateLimitWaits = 8
+
+// MaxRetryAfter caps how long an instrument's rate limit hint may hold a part back
+const MaxRetryAfter = 6 * time.Hour
+
+// MaxDiffBytes caps a stored diff; chairs cut theirs well below this
+const MaxDiffBytes = 4 << 20
+
 // Completion is a chair's report that it finished a part
 type Completion struct {
 	ChairID    string
@@ -41,20 +54,34 @@ type Completion struct {
 	Reason     ExitReason
 	ExitCode   int
 	OutputTail string
+	Duration   time.Duration
+	Usage      store.Usage
+	// HasDiff is set when the chair captured a diff, even an empty one
+	HasDiff         bool
+	Diff            string
+	IsDiffTruncated bool
+	RetryAfter      time.Duration
 }
 
 type attemptFailure struct {
 	class       string
 	isRetryable bool
 	isInfra     bool
+	isRateLimit bool
 	exitCode    int
 	outputTail  string
+	// notBefore holds the retry back, after a rate limit
+	notBefore time.Time
 }
 
 // CompletePart records a chair's result, fenced by epoch, then advances the performance
 func (e *Engine) CompletePart(ctx context.Context, c Completion) error {
-	return e.store.WithTx(ctx, func(tx store.Tx) error {
+	return e.wakeIf(e.store.WithTx(ctx, func(tx store.Tx) error {
 		part, err := fencedPart(ctx, tx, c.ChairID, c.PartID, c.LeaseEpoch)
+		if err != nil {
+			return err
+		}
+		part, err = e.recordRun(ctx, tx, part, c)
 		if err != nil {
 			return err
 		}
@@ -67,11 +94,54 @@ func (e *Engine) CompletePart(ctx context.Context, c Completion) error {
 		case ExitInterrupted:
 			failure := attemptFailure{class: ClassInterrupted, isRetryable: true, isInfra: true, exitCode: c.ExitCode, outputTail: outputTail}
 			return e.failAttempt(ctx, tx, part, failure)
+		case ExitRateLimited:
+			failure := attemptFailure{class: string(c.Reason), isRetryable: true, isRateLimit: true, exitCode: c.ExitCode,
+				outputTail: outputTail, notBefore: e.clock.Now().Add(rateLimitWait(part, c.RetryAfter))}
+			return e.failAttempt(ctx, tx, part, failure)
 		default:
 			failure := attemptFailure{class: string(c.Reason), isRetryable: true, exitCode: c.ExitCode, outputTail: outputTail}
 			return e.failAttempt(ctx, tx, part, failure)
 		}
-	})
+	}))
+}
+
+// recordRun appends the run's usage event, adds it to the part's running total and stores its diff.
+// The returned part carries the new totals; the caller's guarded update writes them
+func (e *Engine) recordRun(ctx context.Context, tx store.Tx, part store.Part, c Completion) (store.Part, error) {
+	event := store.UsageEvent{
+		At: e.clock.Now(), PerformanceID: part.PerformanceID, PartID: part.ID, Section: part.Section,
+		Attempt: part.Attempt, Instrument: part.Instrument, ChairID: c.ChairID, ExitReason: string(c.Reason),
+		DurationMs: c.Duration.Milliseconds(), Usage: c.Usage,
+	}
+	if err := tx.InsertUsage(ctx, event); err != nil {
+		return store.Part{}, err
+	}
+	part.Usage = part.Usage.Add(c.Usage)
+	if !c.HasDiff {
+		return part, nil
+	}
+	content, isTruncated := c.Diff, c.IsDiffTruncated
+	if len(content) > MaxDiffBytes {
+		content, isTruncated = content[:MaxDiffBytes], true
+	}
+	diff := store.Diff{
+		PartID: part.ID, Attempt: part.Attempt, Content: content, SizeBytes: int64(len(content)),
+		IsTruncated: isTruncated, CreatedAt: e.clock.Now(),
+	}
+	if err := tx.PutDiff(ctx, diff); err != nil {
+		return store.Part{}, err
+	}
+	part.HasDiff = true
+	return part, nil
+}
+
+// rateLimitWait trusts the instrument's hint up to MaxRetryAfter, else backs off by how often it already waited
+func rateLimitWait(part store.Part, hint time.Duration) time.Duration {
+	if hint > 0 {
+		return min(hint, MaxRetryAfter)
+	}
+	step := min(part.RateLimits, len(rateLimitBackoff)-1)
+	return rateLimitBackoff[step]
 }
 
 func (e *Engine) succeedPart(ctx context.Context, tx store.Tx, part store.Part, exitCode int, outputTail string) error {
@@ -115,16 +185,21 @@ func (e *Engine) failAttempt(ctx context.Context, tx store.Tx, part store.Part, 
 		return err
 	}
 	if canRetry(part, perf, f) {
-		if f.isInfra {
+		switch {
+		case f.isRateLimit:
+			part.RateLimits++
+		case f.isInfra:
 			part.InfraFailures++
-		} else {
+		default:
 			part.Attempt++
+			part.Feedback = feedbackFrom(part.Section, f.outputTail, f.class)
 		}
+		part.NotBefore = f.notBefore
 		part.State = store.PartQueued
 		if err := tx.UpdatePart(ctx, part, guard); err != nil {
 			return err
 		}
-		data := map[string]any{"class": f.class, "attempt": part.Attempt, "infra_failures": part.InfraFailures}
+		data := map[string]any{"class": f.class, "attempt": part.Attempt, "infra_failures": part.InfraFailures, "rate_limits": part.RateLimits}
 		return e.journal(ctx, tx, ActorSystem, "part", part.ID, "part.retry", data)
 	}
 	part.State = store.PartFailed
@@ -141,6 +216,9 @@ func (e *Engine) failAttempt(ctx context.Context, tx store.Tx, part store.Part, 
 func canRetry(part store.Part, perf store.Performance, f attemptFailure) bool {
 	if !f.isRetryable || perf.State.IsTerminal() || part.IsCancelWanted {
 		return false
+	}
+	if f.isRateLimit {
+		return part.RateLimits < MaxRateLimitWaits
 	}
 	if f.isInfra {
 		return part.InfraFailures < MaxInfraFailures
@@ -159,7 +237,7 @@ func (e *Engine) afterTerminalFailure(ctx context.Context, tx store.Tx, perf sto
 	}
 	sec, isKnown := plan.Section(part.Section)
 	if isKnown && sec.OnFail != nil {
-		isLooped, err := e.tryGoto(ctx, tx, perf, plan, sec)
+		isLooped, err := e.tryGoto(ctx, tx, perf, plan, sec, part)
 		if err != nil || isLooped {
 			return err
 		}
@@ -170,7 +248,7 @@ func (e *Engine) afterTerminalFailure(ctx context.Context, tx store.Tx, perf sto
 	return e.endPerformance(ctx, tx, perf, store.PerformanceFailed, ActorSystem)
 }
 
-func (e *Engine) tryGoto(ctx context.Context, tx store.Tx, perf store.Performance, plan score.Plan, sec score.Section) (bool, error) {
+func (e *Engine) tryGoto(ctx context.Context, tx store.Tx, perf store.Performance, plan score.Plan, sec score.Section, failed store.Part) (bool, error) {
 	trigger := "goto:" + sec.Name
 	used, err := tx.CountTriggered(ctx, perf.ID, trigger)
 	if err != nil {
@@ -193,6 +271,7 @@ func (e *Engine) tryGoto(ctx context.Context, tx store.Tx, perf store.Performanc
 		return true, e.journal(ctx, tx, ActorSystem, "part", latest.ID, "part.loop_joined", data)
 	}
 	part := e.newPart(perf, target, trigger)
+	part.Feedback = feedbackFrom(failed.Section, failed.OutputTail, failed.FailureClass)
 	if err := tx.InsertPart(ctx, part); err != nil {
 		return false, err
 	}

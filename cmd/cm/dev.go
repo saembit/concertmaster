@@ -15,6 +15,11 @@ func newDevCommand(g *globalFlags) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dev",
 		Short: "Run a server and a local chair in one process, for laptops and trying things out",
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := loadAndApply(cmd, s.configPath)
+			c.agents = cfg.agents
+			return err
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			log, err := logging.New(g.logLevel, g.isLogJSON)
 			if err != nil {
@@ -42,5 +47,6 @@ func newDevCommand(g *globalFlags) *cobra.Command {
 	}
 	addServerFlags(cmd, s)
 	addChairFlags(cmd, c)
+	configFlag(cmd, &s.configPath, "dev.yaml")
 	return cmd
 }

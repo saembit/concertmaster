@@ -1,0 +1,5 @@
+# cm server --config examples/config/server.yaml
+# Tokens are better passed as CM_OPERATOR_TOKEN and CM_CHAIR_TOKEN than written here
+listen: 0.0.0.0:7600
+db: /var/lib/cm/cm.db
+lease-ttl: 30s

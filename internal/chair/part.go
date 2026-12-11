@@ -3,6 +3,8 @@ package chair
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"time"
 
 	"connectrpc.com/connect"
@@ -27,6 +29,8 @@ var reasons = map[instrument.Reason]cmv1.ExitReason{
 	instrument.ReasonTimeout:   cmv1.ExitReason_EXIT_REASON_TIMEOUT,
 	instrument.ReasonCancelled: cmv1.ExitReason_EXIT_REASON_CANCELLED,
 	instrument.ReasonCrashed:   cmv1.ExitReason_EXIT_REASON_CRASHED,
+
+	instrument.ReasonRateLimited: cmv1.ExitReason_EXIT_REASON_RATE_LIMITED,
 }
 
 // leaseOnce asks for work and starts a goroutine per assignment; reports whether it got any
@@ -37,6 +41,7 @@ func (c *Chair) leaseOnce(ctx context.Context) (bool, error) {
 	}
 	req := connect.NewRequest(&cmv1.LeaseRequest{
 		ChairId: c.opts.ID, FreeSlots: convert.Int32(free), Labels: c.opts.Labels, Instruments: c.opts.Instruments.Names(),
+		WaitSeconds: convert.Int32(int(max(c.opts.LeaseWait, 0) / time.Second)),
 	})
 	resp, err := c.opts.Client.Lease(ctx, req)
 	if err != nil {
@@ -65,8 +70,8 @@ func (c *Chair) runAssignment(chairCtx context.Context, a *cmv1.Assignment) {
 	isLeaseLost := make(chan struct{})
 	go c.heartbeat(runCtx, a, stopRun, isLeaseLost)
 
-	log.Info("part started", "instrument", a.Instrument)
-	result, err := c.execute(runCtx, a)
+	log.Info("part started", "instrument", a.Instrument, "attempt", a.Attempt)
+	result, diff, err := c.execute(runCtx, a, log)
 	stopRun()
 	select {
 	case <-isLeaseLost:
@@ -86,7 +91,7 @@ func (c *Chair) runAssignment(chairCtx context.Context, a *cmv1.Assignment) {
 	}
 	reportCtx, cancelReport := reportContext(chairCtx)
 	defer cancelReport()
-	c.report(reportCtx, a, reason, result, log)
+	c.report(reportCtx, a, reason, result, diff, log)
 }
 
 // reportContext outlives chair shutdown long enough to deliver a result, but no longer than
@@ -106,17 +111,47 @@ func reportContext(chairCtx context.Context) (context.Context, context.CancelFun
 	}
 }
 
-func (c *Chair) execute(ctx context.Context, a *cmv1.Assignment) (instrument.Result, error) {
+func (c *Chair) execute(ctx context.Context, a *cmv1.Assignment, log *slog.Logger) (instrument.Result, *diffResult, error) {
 	inst, isFound := c.opts.Instruments.Get(a.Instrument)
 	if !isFound {
-		return instrument.Result{}, errors.New("instrument not installed on this chair: " + a.Instrument)
+		return instrument.Result{}, nil, errors.New("instrument not installed on this chair: " + a.Instrument)
 	}
 	workdir, err := c.workdirFor(a.PerformanceId)
 	if err != nil {
-		return instrument.Result{}, err
+		return instrument.Result{}, nil, err
 	}
-	return inst.Run(ctx, instrument.RunRequest{
-		PartID: a.PartId, Workdir: workdir, Run: a.Run, Env: a.Env,
+	baseline, hasBaseline := c.beginSnapshot(ctx, workdir, a.PartId, int(a.Attempt), log)
+	result, err := inst.Run(ctx, instrument.RunRequest{
+		PartID: a.PartId, Attempt: int(a.Attempt), Workdir: workdir, Run: a.Run, Prompt: a.Prompt,
+		Model: a.Model, Permissions: a.Permissions, Env: a.Env,
 		Timeout: time.Duration(a.TimeoutSeconds) * time.Second,
 	})
+	if !hasBaseline {
+		return result, nil, err
+	}
+	// Snapshot even after a cancel; what the part changed is useful to see either way
+	diff, diffErr := c.snap.finish(context.WithoutCancel(ctx), workdir, baseline,
+		fmt.Sprintf("%s %s attempt %d", a.Section, a.PartId, a.Attempt))
+	if diffErr != nil {
+		log.Warn("diff capture failed", "err", diffErr)
+		return result, nil, err
+	}
+	if diff.content == "" {
+		// Nothing changed; reporting no diff keeps "has diff" meaningful
+		return result, nil, err
+	}
+	return result, &diff, err
+}
+
+// beginSnapshot returns the part's baseline, and false when diffs are off or git failed
+func (c *Chair) beginSnapshot(ctx context.Context, workdir, partID string, attempt int, log *slog.Logger) (baseline, bool) {
+	if c.snap == nil {
+		return baseline{}, false
+	}
+	b, err := c.snap.begin(ctx, workdir, partID, attempt)
+	if err != nil {
+		log.Warn("diff baseline failed, running without diff capture", "err", err)
+		return baseline{}, false
+	}
+	return b, true
 }

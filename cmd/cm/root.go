@@ -45,6 +45,7 @@ func newRootCommand() *cobra.Command {
 		newPsCommand(g),
 		newGetCommand(g),
 		newCancelCommand(g),
+		newDiffCommand(g),
 		newScoreCommand(g),
 	)
 	return root

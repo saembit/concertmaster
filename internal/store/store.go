@@ -29,10 +29,15 @@ type Tx interface {
 	ListParts(ctx context.Context, performanceID string) ([]Part, error)
 	// UpdatePart writes p when stored state and epoch equal guard, else ErrConflict
 	UpdatePart(ctx context.Context, p Part, guard PartGuard) error
-	// QueuedParts pages through queued parts by priority then age, starting after cursor
-	QueuedParts(ctx context.Context, after QueueCursor, limit int) ([]Part, error)
+	// QueuedParts pages through queued parts due by now, by priority then age, starting after cursor
+	QueuedParts(ctx context.Context, now time.Time, after QueueCursor, limit int) ([]Part, error)
 	ExpiredLeases(ctx context.Context, now time.Time, limit int) ([]Part, error)
 	CountTriggered(ctx context.Context, performanceID, trigger string) (int, error)
+
+	InsertUsage(ctx context.Context, e UsageEvent) error
+	PutDiff(ctx context.Context, d Diff) error
+	// GetDiff reads one attempt's diff; attempt 0 reads the latest
+	GetDiff(ctx context.Context, partID string, attempt int) (Diff, error)
 
 	AppendJournal(ctx context.Context, e JournalEntry) error
 	UpsertChair(ctx context.Context, c Chair) error

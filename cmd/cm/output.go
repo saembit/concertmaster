@@ -59,17 +59,18 @@ func printPerformanceTable(w io.Writer, perfs []*cmv1.Performance) error {
 }
 
 func printPerformanceDetail(w io.Writer, p *cmv1.Performance) error {
-	header := fmt.Sprintf("Performance %s\n  project  %s\n  score    %s (%s)\n  state    %s\n  created  %s\n\n",
-		p.Id, p.Project, p.ScoreName, shortHash(p.ScoreHash), perfState(p.State), ago(p.CreatedAt))
+	header := fmt.Sprintf("Performance %s\n  project  %s\n  score    %s (%s)\n  state    %s\n  created  %s\n  usage    %s\n\n",
+		p.Id, p.Project, p.ScoreName, shortHash(p.ScoreHash), perfState(p.State), ago(p.CreatedAt), usageSummary(p.Usage))
 	if _, err := io.WriteString(w, header); err != nil {
 		return err
 	}
 	rows := make([]string, 0, len(p.Parts))
 	for _, part := range p.Parts {
-		rows = append(rows, fmt.Sprintf("%s\t%s\t%d/%d\t%s\t%d\t%s", part.Section, partState(part.State), part.Attempt,
-			part.MaxAttempts, dash(part.ChairId), part.ExitCode, dash(part.FailureClass)))
+		rows = append(rows, fmt.Sprintf("%s\t%s\t%s\t%d/%d\t%s\t%d\t%s\t%s\t%s", part.Id, part.Section, partState(part.State),
+			part.Attempt, part.MaxAttempts, dash(part.ChairId), part.ExitCode, dash(part.FailureClass),
+			tokens(part.Usage), diffMark(part.HasDiff)))
 	}
-	if err := writeTable(w, "SECTION\tSTATE\tATTEMPT\tCHAIR\tEXIT\tCLASS", rows); err != nil {
+	if err := writeTable(w, "PART\tSECTION\tSTATE\tATTEMPT\tCHAIR\tEXIT\tCLASS\tTOKENS\tDIFF", rows); err != nil {
 		return err
 	}
 	var outputs strings.Builder
@@ -95,4 +96,42 @@ func dash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+// usageSummary is the one line spend shown for a performance
+func usageSummary(u *cmv1.Usage) string {
+	if u == nil || (u.TokensIn == 0 && u.TokensOut == 0 && u.CostMicros == 0) {
+		return "-"
+	}
+	summary := fmt.Sprintf("%s in, %s out, %s cached", compact(u.TokensIn), compact(u.TokensOut), compact(u.TokensCacheRead))
+	if u.CostMicros > 0 {
+		summary += fmt.Sprintf(", $%.4f", float64(u.CostMicros)/1e6)
+	}
+	return summary
+}
+
+func tokens(u *cmv1.Usage) string {
+	if u == nil || u.TokensIn+u.TokensOut == 0 {
+		return "-"
+	}
+	return compact(u.TokensIn + u.TokensOut + u.TokensCacheRead + u.TokensCacheWrite)
+}
+
+// compact prints counts like 950, 12.3k, 4.1M
+func compact(n int64) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1e6)
+	case n >= 1_000:
+		return fmt.Sprintf("%.1fk", float64(n)/1e3)
+	default:
+		return fmt.Sprint(n)
+	}
+}
+
+func diffMark(hasDiff bool) string {
+	if hasDiff {
+		return "yes"
+	}
+	return "-"
 }

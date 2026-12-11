@@ -167,6 +167,11 @@ type Part struct {
 	EndedAt       *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`
 	InfraFailures int32                  `protobuf:"varint,15,opt,name=infra_failures,json=infraFailures,proto3" json:"infra_failures,omitempty"`
 	MaxAttempts   int32                  `protobuf:"varint,16,opt,name=max_attempts,json=maxAttempts,proto3" json:"max_attempts,omitempty"`
+	// Usage summed over every attempt of this part
+	Usage *Usage `protobuf:"bytes,17,opt,name=usage,proto3" json:"usage,omitempty"`
+	// Set when the part captured a diff of its workdir; read it with PerformanceService.GetDiff
+	HasDiff       bool                   `protobuf:"varint,18,opt,name=has_diff,json=hasDiff,proto3" json:"has_diff,omitempty"`
+	NotBefore     *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -313,26 +318,136 @@ func (x *Part) GetMaxAttempts() int32 {
 	return 0
 }
 
+func (x *Part) GetUsage() *Usage {
+	if x != nil {
+		return x.Usage
+	}
+	return nil
+}
+
+func (x *Part) GetHasDiff() bool {
+	if x != nil {
+		return x.HasDiff
+	}
+	return false
+}
+
+func (x *Part) GetNotBefore() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NotBefore
+	}
+	return nil
+}
+
+// Tokens and cost one instrument run spent
+type Usage struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Model            string                 `protobuf:"bytes,1,opt,name=model,proto3" json:"model,omitempty"`
+	TokensIn         int64                  `protobuf:"varint,2,opt,name=tokens_in,json=tokensIn,proto3" json:"tokens_in,omitempty"`
+	TokensOut        int64                  `protobuf:"varint,3,opt,name=tokens_out,json=tokensOut,proto3" json:"tokens_out,omitempty"`
+	TokensCacheRead  int64                  `protobuf:"varint,4,opt,name=tokens_cache_read,json=tokensCacheRead,proto3" json:"tokens_cache_read,omitempty"`
+	TokensCacheWrite int64                  `protobuf:"varint,5,opt,name=tokens_cache_write,json=tokensCacheWrite,proto3" json:"tokens_cache_write,omitempty"`
+	// Cost in millionths of a US dollar, when the instrument reports one
+	CostMicros    int64 `protobuf:"varint,6,opt,name=cost_micros,json=costMicros,proto3" json:"cost_micros,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Usage) Reset() {
+	*x = Usage{}
+	mi := &file_concertmaster_v1_common_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Usage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Usage) ProtoMessage() {}
+
+func (x *Usage) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_common_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Usage.ProtoReflect.Descriptor instead.
+func (*Usage) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_common_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Usage) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *Usage) GetTokensIn() int64 {
+	if x != nil {
+		return x.TokensIn
+	}
+	return 0
+}
+
+func (x *Usage) GetTokensOut() int64 {
+	if x != nil {
+		return x.TokensOut
+	}
+	return 0
+}
+
+func (x *Usage) GetTokensCacheRead() int64 {
+	if x != nil {
+		return x.TokensCacheRead
+	}
+	return 0
+}
+
+func (x *Usage) GetTokensCacheWrite() int64 {
+	if x != nil {
+		return x.TokensCacheWrite
+	}
+	return 0
+}
+
+func (x *Usage) GetCostMicros() int64 {
+	if x != nil {
+		return x.CostMicros
+	}
+	return 0
+}
+
 type Performance struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Project       string                 `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
-	ScoreName     string                 `protobuf:"bytes,3,opt,name=score_name,json=scoreName,proto3" json:"score_name,omitempty"`
-	ScoreHash     string                 `protobuf:"bytes,4,opt,name=score_hash,json=scoreHash,proto3" json:"score_hash,omitempty"`
-	State         PerformanceState       `protobuf:"varint,5,opt,name=state,proto3,enum=concertmaster.v1.PerformanceState" json:"state,omitempty"`
-	Priority      int32                  `protobuf:"varint,6,opt,name=priority,proto3" json:"priority,omitempty"`
-	CueKind       string                 `protobuf:"bytes,7,opt,name=cue_kind,json=cueKind,proto3" json:"cue_kind,omitempty"`
-	Parts         []*Part                `protobuf:"bytes,8,rep,name=parts,proto3" json:"parts,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	StartedAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
-	EndedAt       *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Project   string                 `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
+	ScoreName string                 `protobuf:"bytes,3,opt,name=score_name,json=scoreName,proto3" json:"score_name,omitempty"`
+	ScoreHash string                 `protobuf:"bytes,4,opt,name=score_hash,json=scoreHash,proto3" json:"score_hash,omitempty"`
+	State     PerformanceState       `protobuf:"varint,5,opt,name=state,proto3,enum=concertmaster.v1.PerformanceState" json:"state,omitempty"`
+	Priority  int32                  `protobuf:"varint,6,opt,name=priority,proto3" json:"priority,omitempty"`
+	CueKind   string                 `protobuf:"bytes,7,opt,name=cue_kind,json=cueKind,proto3" json:"cue_kind,omitempty"`
+	Parts     []*Part                `protobuf:"bytes,8,rep,name=parts,proto3" json:"parts,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	StartedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	EndedAt   *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`
+	Params    map[string]string      `protobuf:"bytes,12,rep,name=params,proto3" json:"params,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Usage summed over every part
+	Usage         *Usage `protobuf:"bytes,13,opt,name=usage,proto3" json:"usage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Performance) Reset() {
 	*x = Performance{}
-	mi := &file_concertmaster_v1_common_proto_msgTypes[1]
+	mi := &file_concertmaster_v1_common_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -344,7 +459,7 @@ func (x *Performance) String() string {
 func (*Performance) ProtoMessage() {}
 
 func (x *Performance) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_common_proto_msgTypes[1]
+	mi := &file_concertmaster_v1_common_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -357,7 +472,7 @@ func (x *Performance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Performance.ProtoReflect.Descriptor instead.
 func (*Performance) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_common_proto_rawDescGZIP(), []int{1}
+	return file_concertmaster_v1_common_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Performance) GetId() string {
@@ -437,11 +552,25 @@ func (x *Performance) GetEndedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Performance) GetParams() map[string]string {
+	if x != nil {
+		return x.Params
+	}
+	return nil
+}
+
+func (x *Performance) GetUsage() *Usage {
+	if x != nil {
+		return x.Usage
+	}
+	return nil
+}
+
 var File_concertmaster_v1_common_proto protoreflect.FileDescriptor
 
 const file_concertmaster_v1_common_proto_rawDesc = "" +
 	"\n" +
-	"\x1dconcertmaster/v1/common.proto\x12\x10concertmaster.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xda\x04\n" +
+	"\x1dconcertmaster/v1/common.proto\x12\x10concertmaster.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xdf\x05\n" +
 	"\x04Part\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12%\n" +
 	"\x0eperformance_id\x18\x02 \x01(\tR\rperformanceId\x12\x18\n" +
@@ -465,7 +594,20 @@ const file_concertmaster_v1_common_proto_rawDesc = "" +
 	"started_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x125\n" +
 	"\bended_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\aendedAt\x12%\n" +
 	"\x0einfra_failures\x18\x0f \x01(\x05R\rinfraFailures\x12!\n" +
-	"\fmax_attempts\x18\x10 \x01(\x05R\vmaxAttempts\"\xc1\x03\n" +
+	"\fmax_attempts\x18\x10 \x01(\x05R\vmaxAttempts\x12-\n" +
+	"\x05usage\x18\x11 \x01(\v2\x17.concertmaster.v1.UsageR\x05usage\x12\x19\n" +
+	"\bhas_diff\x18\x12 \x01(\bR\ahasDiff\x129\n" +
+	"\n" +
+	"not_before\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\tnotBefore\"\xd4\x01\n" +
+	"\x05Usage\x12\x14\n" +
+	"\x05model\x18\x01 \x01(\tR\x05model\x12\x1b\n" +
+	"\ttokens_in\x18\x02 \x01(\x03R\btokensIn\x12\x1d\n" +
+	"\n" +
+	"tokens_out\x18\x03 \x01(\x03R\ttokensOut\x12*\n" +
+	"\x11tokens_cache_read\x18\x04 \x01(\x03R\x0ftokensCacheRead\x12,\n" +
+	"\x12tokens_cache_write\x18\x05 \x01(\x03R\x10tokensCacheWrite\x12\x1f\n" +
+	"\vcost_micros\x18\x06 \x01(\x03R\n" +
+	"costMicros\"\xee\x04\n" +
 	"\vPerformance\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x1d\n" +
@@ -482,7 +624,12 @@ const file_concertmaster_v1_common_proto_rawDesc = "" +
 	"\n" +
 	"started_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x125\n" +
-	"\bended_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\aendedAt*\xef\x01\n" +
+	"\bended_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\aendedAt\x12A\n" +
+	"\x06params\x18\f \x03(\v2).concertmaster.v1.Performance.ParamsEntryR\x06params\x12-\n" +
+	"\x05usage\x18\r \x01(\v2\x17.concertmaster.v1.UsageR\x05usage\x1a9\n" +
+	"\vParamsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01*\xef\x01\n" +
 	"\x10PerformanceState\x12!\n" +
 	"\x1dPERFORMANCE_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19PERFORMANCE_STATE_PENDING\x10\x01\x12\x1d\n" +
@@ -514,29 +661,35 @@ func file_concertmaster_v1_common_proto_rawDescGZIP() []byte {
 }
 
 var file_concertmaster_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_concertmaster_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_concertmaster_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_concertmaster_v1_common_proto_goTypes = []any{
 	(PerformanceState)(0),         // 0: concertmaster.v1.PerformanceState
 	(PartState)(0),                // 1: concertmaster.v1.PartState
 	(*Part)(nil),                  // 2: concertmaster.v1.Part
-	(*Performance)(nil),           // 3: concertmaster.v1.Performance
-	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
+	(*Usage)(nil),                 // 3: concertmaster.v1.Usage
+	(*Performance)(nil),           // 4: concertmaster.v1.Performance
+	nil,                           // 5: concertmaster.v1.Performance.ParamsEntry
+	(*timestamppb.Timestamp)(nil), // 6: google.protobuf.Timestamp
 }
 var file_concertmaster_v1_common_proto_depIdxs = []int32{
-	1, // 0: concertmaster.v1.Part.state:type_name -> concertmaster.v1.PartState
-	4, // 1: concertmaster.v1.Part.created_at:type_name -> google.protobuf.Timestamp
-	4, // 2: concertmaster.v1.Part.started_at:type_name -> google.protobuf.Timestamp
-	4, // 3: concertmaster.v1.Part.ended_at:type_name -> google.protobuf.Timestamp
-	0, // 4: concertmaster.v1.Performance.state:type_name -> concertmaster.v1.PerformanceState
-	2, // 5: concertmaster.v1.Performance.parts:type_name -> concertmaster.v1.Part
-	4, // 6: concertmaster.v1.Performance.created_at:type_name -> google.protobuf.Timestamp
-	4, // 7: concertmaster.v1.Performance.started_at:type_name -> google.protobuf.Timestamp
-	4, // 8: concertmaster.v1.Performance.ended_at:type_name -> google.protobuf.Timestamp
-	9, // [9:9] is the sub-list for method output_type
-	9, // [9:9] is the sub-list for method input_type
-	9, // [9:9] is the sub-list for extension type_name
-	9, // [9:9] is the sub-list for extension extendee
-	0, // [0:9] is the sub-list for field type_name
+	1,  // 0: concertmaster.v1.Part.state:type_name -> concertmaster.v1.PartState
+	6,  // 1: concertmaster.v1.Part.created_at:type_name -> google.protobuf.Timestamp
+	6,  // 2: concertmaster.v1.Part.started_at:type_name -> google.protobuf.Timestamp
+	6,  // 3: concertmaster.v1.Part.ended_at:type_name -> google.protobuf.Timestamp
+	3,  // 4: concertmaster.v1.Part.usage:type_name -> concertmaster.v1.Usage
+	6,  // 5: concertmaster.v1.Part.not_before:type_name -> google.protobuf.Timestamp
+	0,  // 6: concertmaster.v1.Performance.state:type_name -> concertmaster.v1.PerformanceState
+	2,  // 7: concertmaster.v1.Performance.parts:type_name -> concertmaster.v1.Part
+	6,  // 8: concertmaster.v1.Performance.created_at:type_name -> google.protobuf.Timestamp
+	6,  // 9: concertmaster.v1.Performance.started_at:type_name -> google.protobuf.Timestamp
+	6,  // 10: concertmaster.v1.Performance.ended_at:type_name -> google.protobuf.Timestamp
+	5,  // 11: concertmaster.v1.Performance.params:type_name -> concertmaster.v1.Performance.ParamsEntry
+	3,  // 12: concertmaster.v1.Performance.usage:type_name -> concertmaster.v1.Usage
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_concertmaster_v1_common_proto_init() }
@@ -550,7 +703,7 @@ func file_concertmaster_v1_common_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_concertmaster_v1_common_proto_rawDesc), len(file_concertmaster_v1_common_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -1,0 +1,91 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/spf13/cobra"
+)
+
+func writeConfig(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "chair.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func chairCommandFor(t *testing.T) (*cobra.Command, *chairFlags) {
+	t.Helper()
+	c := &chairFlags{}
+	cmd := &cobra.Command{Use: "chair"}
+	addChairFlags(cmd, c)
+	configFlag(cmd, &c.configPath, chairConfigFile)
+	return cmd, c
+}
+
+func TestConfigFillsUnsetFlags(t *testing.T) {
+	path := writeConfig(t, "slots: 6\nlabels: [gpu, linux]\nagents:\n  codex: {mode: cli, cli_binary: /opt/codex}\n")
+	cmd, c := chairCommandFor(t)
+	if err := cmd.ParseFlags([]string{"--config", path}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadAndApply(cmd, c.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.slots != 6 || len(c.labels) != 2 || c.labels[0] != "gpu" {
+		t.Fatalf("slots %d labels %v", c.slots, c.labels)
+	}
+	if cfg.agents["codex"].Mode != "cli" || cfg.agents["codex"].CLIBinary != "/opt/codex" {
+		t.Fatalf("agents %+v", cfg.agents)
+	}
+}
+
+func TestFlagsAndEnvBeatConfig(t *testing.T) {
+	path := writeConfig(t, "slots: 6\nwork-root: /from/file\n")
+	t.Setenv("CM_WORK_ROOT", "/from/env")
+	cmd, c := chairCommandFor(t)
+	if err := cmd.ParseFlags([]string{"--config", path, "--slots", "3"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadAndApply(cmd, c.configPath); err != nil {
+		t.Fatal(err)
+	}
+	if c.slots != 3 || c.workRoot != "/from/env" {
+		t.Fatalf("slots %d work root %s", c.slots, c.workRoot)
+	}
+}
+
+func TestConfigRejectsUnknownSettings(t *testing.T) {
+	cases := map[string]string{
+		"unknown flag":  "slotz: 3\n",
+		"unknown agent": "agents:\n  codex: {moed: cli}\n",
+		"bad value":     "slots: lots\n",
+	}
+	for name, body := range cases {
+		cmd, c := chairCommandFor(t)
+		if err := cmd.ParseFlags([]string{"--config", writeConfig(t, body)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadAndApply(cmd, c.configPath); err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+}
+
+func TestMissingDefaultConfigIsFine(t *testing.T) {
+	cmd, c := chairCommandFor(t)
+	c.configPath = filepath.Join(t.TempDir(), "absent.yaml")
+	if _, err := loadAndApply(cmd, c.configPath); err != nil {
+		t.Fatalf("missing default config: %v", err)
+	}
+	if err := cmd.ParseFlags([]string{"--config", c.configPath}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadAndApply(cmd, c.configPath); err == nil {
+		t.Fatal("a missing config named explicitly must fail")
+	}
+}

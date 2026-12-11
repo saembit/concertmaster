@@ -12,6 +12,7 @@ service PerformanceService {
   rpc Get(GetPerformanceRequest) returns (GetPerformanceResponse);
   rpc List(ListPerformancesRequest) returns (ListPerformancesResponse);
   rpc Cancel(CancelPerformanceRequest) returns (CancelPerformanceResponse);
+  rpc GetDiff(GetDiffRequest) returns (GetDiffResponse);
 }
 
 message PerformRequest {
@@ -20,6 +21,8 @@ message PerformRequest {
   int32 priority = 3;
   // Same key twice returns the first performance instead of starting another
   string idempotency_key = 4;
+  // Values for {{ .Params.name }} in section prompts
+  map<string, string> params = 5;
 }
 
 message PerformResponse {
@@ -51,4 +54,19 @@ message CancelPerformanceRequest {
 
 message CancelPerformanceResponse {
   Performance performance = 1;
+}
+
+message GetDiffRequest {
+  string part_id = 1;
+  // Attempt to read; 0 means the latest attempt that captured a diff
+  int32 attempt = 2;
+}
+
+message GetDiffResponse {
+  string part_id = 1;
+  int32 attempt = 2;
+  string diff = 3;
+  // Set when the chair cut the diff at its size cap
+  bool is_truncated = 4;
+  int64 size_bytes = 5;
 }

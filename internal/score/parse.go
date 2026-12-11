@@ -18,6 +18,7 @@ var (
 	namePattern       = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 	instrumentPattern = regexp.MustCompile(`^[a-z][a-z0-9:_-]{0,62}$`)
 	labelPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	modelPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
 )
 
 // ValidationError lists every problem found in a score, not just the first
@@ -74,6 +75,9 @@ func applyDefaults(s *Score) {
 		sec := &s.Sections[i]
 		if sec.Timeout == "" {
 			sec.Timeout = DefaultTimeout.String()
+		}
+		if sec.Permissions == "" {
+			sec.Permissions = DefaultPermissions
 		}
 		if sec.MaxAttempts == 0 {
 			sec.MaxAttempts = DefaultMaxAttempts
@@ -162,9 +166,7 @@ func validateSection(i int, sec Section, index map[string]int) []string {
 	if !instrumentPattern.MatchString(sec.Instrument) {
 		problems = append(problems, fmt.Sprintf("%s.instrument %q must match %s", at, sec.Instrument, instrumentPattern))
 	}
-	if sec.Instrument == "shell" && strings.TrimSpace(sec.Run) == "" {
-		problems = append(problems, at+".run: required for the shell instrument")
-	}
+	problems = append(problems, validateWork(at, sec)...)
 	if d, err := time.ParseDuration(sec.Timeout); err != nil || d <= 0 {
 		problems = append(problems, fmt.Sprintf("%s.timeout %q must be a positive duration like 10m", at, sec.Timeout))
 	}
@@ -185,6 +187,35 @@ func validateSection(i int, sec Section, index map[string]int) []string {
 		}
 	}
 	return append(problems, validateOnFail(at, sec, index)...)
+}
+
+// validateWork checks what the section asks its instrument to do: a command, a prompt, or both
+func validateWork(at string, sec Section) []string {
+	var problems []string
+	hasRun, hasPrompt := strings.TrimSpace(sec.Run) != "", strings.TrimSpace(sec.Prompt) != ""
+	switch {
+	case sec.Instrument == "shell" && !hasRun:
+		problems = append(problems, at+".run: required for the shell instrument")
+	case AgentInstruments[sec.Instrument] && !hasPrompt:
+		problems = append(problems, fmt.Sprintf("%s.prompt: required for the %s instrument", at, sec.Instrument))
+	case !hasRun && !hasPrompt:
+		problems = append(problems, at+": set run or prompt")
+	}
+	if len(sec.Prompt) > MaxPromptBytes {
+		problems = append(problems, fmt.Sprintf("%s.prompt: at most %d bytes", at, MaxPromptBytes))
+	}
+	if err := checkPromptTemplate(sec.Prompt); err != nil {
+		problems = append(problems, fmt.Sprintf("%s.prompt: %v", at, err))
+	}
+	if sec.Model != "" && !modelPattern.MatchString(sec.Model) {
+		problems = append(problems, fmt.Sprintf("%s.model %q must match %s", at, sec.Model, modelPattern))
+	}
+	switch sec.Permissions {
+	case PermissionsReadOnly, PermissionsEdit, PermissionsFull:
+	default:
+		problems = append(problems, fmt.Sprintf("%s.permissions %q must be read_only, edit or full", at, sec.Permissions))
+	}
+	return problems
 }
 
 func validateOnFail(at string, sec Section, index map[string]int) []string {

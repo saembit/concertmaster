@@ -1,0 +1,18 @@
+# cm chair --config examples/config/chair.yaml
+# Keys are flag names; flags and CM_ environment variables win over this file.
+# Keep it private (chmod 600) when it holds a token.
+server: http://control.internal:7600
+labels: [linux, go]
+slots: 2
+work-root: /var/lib/cm/work
+lease-wait: 20s
+max-diff-bytes: 1048576
+
+# How this chair runs each agent. auto uses the ACP adapter when it is on PATH, else the CLI
+agents:
+  claude-code:
+    mode: auto
+    # acp_command: [npx, -y, "@zed-industries/claude-code-acp"]
+  codex:
+    mode: cli
+    cli_binary: codex
