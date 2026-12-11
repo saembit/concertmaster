@@ -211,3 +211,34 @@ func TestSandboxValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestCueValidation(t *testing.T) {
+	good := `
+name: a
+cues:
+  - cron: "0 3 * * *"
+    params: {task: nightly}
+  - webhook: {}
+  - github_issue: {repo: saembit/concertmaster, label: agent}
+sections:
+  - {name: x, instrument: shell, run: ls}
+`
+	s, err := Parse([]byte(good))
+	if err != nil || len(s.Cues) != 3 || s.Cues[2].Kind() != CueGitHubIssue {
+		t.Fatalf("good cues: %+v %v", s.Cues, err)
+	}
+	bad := map[string]string{
+		"two kinds":   "cues:\n  - {cron: '* * * * *', webhook: {}}",
+		"none":        "cues:\n  - {params: {a: b}}",
+		"bad cron":    "cues:\n  - cron: 'every day'",
+		"bad repo":    "cues:\n  - github_issue: {repo: 'nope', label: x}",
+		"no label":    "cues:\n  - github_issue: {repo: a/b}",
+		"two hooks":   "cues:\n  - webhook: {}\n  - webhook: {}",
+		"param names": "cues:\n  - {cron: '* * * * *', params: {'bad-name': x}}",
+	}
+	for name, cues := range bad {
+		if _, err := Parse([]byte("name: a\n" + cues + "\nsections:\n  - {name: x, instrument: shell, run: ls}\n")); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

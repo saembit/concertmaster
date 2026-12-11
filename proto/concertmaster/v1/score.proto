@@ -4,10 +4,51 @@ package concertmaster.v1;
 
 option go_package = "github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1";
 
-// Score tooling: validation now, registration and dry runs later
+import "google/protobuf/timestamp.proto";
+
+// Score tooling: validation, and the registry that lets cues start scores on their own
 service ScoreService {
   rpc Validate(ValidateScoreRequest) returns (ValidateScoreResponse);
+  // Apply registers a score under a project, or replaces it; its webhook secret survives a replace
+  rpc Apply(ApplyScoreRequest) returns (ApplyScoreResponse);
+  rpc List(ListScoresRequest) returns (ListScoresResponse);
+  rpc Remove(RemoveScoreRequest) returns (RemoveScoreResponse);
 }
+
+message Registration {
+  string project = 1;
+  string name = 2;
+  string score_hash = 3;
+  // One line per cue, like "cron 0 3 * * *" or "github_issue saembit/x label agent"
+  repeated string cues = 4;
+  // Path to POST to for a webhook cue, empty without one
+  string webhook_path = 5;
+  // Only filled by Apply
+  string webhook_secret = 6;
+  google.protobuf.Timestamp updated_at = 7;
+}
+
+message ApplyScoreRequest {
+  string project = 1;
+  string score_yaml = 2;
+}
+
+message ApplyScoreResponse {
+  Registration registration = 1;
+}
+
+message ListScoresRequest {}
+
+message ListScoresResponse {
+  repeated Registration registrations = 1;
+}
+
+message RemoveScoreRequest {
+  string project = 1;
+  string name = 2;
+}
+
+message RemoveScoreResponse {}
 
 message ValidateScoreRequest {
   string score_yaml = 1;

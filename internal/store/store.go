@@ -47,6 +47,17 @@ type Tx interface {
 	ExhaustedInstruments(ctx context.Context, chairID string, now time.Time) ([]string, error)
 	// SpendSince sums usage recorded at or after since
 	SpendSince(ctx context.Context, since time.Time) (Usage, error)
+	// PutRegistration inserts or replaces a registered score; the caller decides the webhook secret
+	PutRegistration(ctx context.Context, r Registration) error
+	// GetRegistration returns ErrNotFound when the project has no score by that name
+	GetRegistration(ctx context.Context, project, name string) (Registration, error)
+	ListRegistrations(ctx context.Context) ([]Registration, error)
+	DeleteRegistration(ctx context.Context, project, name string) error
+	// CueFiredAt is when a cue last fired, zero when never
+	CueFiredAt(ctx context.Context, cueRef string) (time.Time, error)
+	SetCueFiredAt(ctx context.Context, cueRef string, at time.Time) error
+	// CountActiveByCue counts unfinished performances a cue started
+	CountActiveByCue(ctx context.Context, cueRef string) (int, error)
 	// ListChairs returns every chair with its held part count, most recently seen first
 	ListChairs(ctx context.Context) ([]Chair, error)
 }

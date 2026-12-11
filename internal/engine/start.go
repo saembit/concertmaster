@@ -21,7 +21,9 @@ type StartRequest struct {
 	Priority       int
 	IdempotencyKey string
 	CueKind        string
-	Actor          string
+	// CueRef names the cue that started it, so overlapping runs of one cue can be skipped
+	CueRef string
+	Actor  string
 	// Params fill {{ .Params.name }} in section prompts
 	Params map[string]string
 	// ID is used for the new performance when set, so a workspace can be fetched under it first
@@ -96,7 +98,7 @@ func (e *Engine) createPerformance(ctx context.Context, tx store.Tx, plan score.
 	perf := store.Performance{
 		ID: id, Project: req.Project, BaseSHA: req.BaseSHA, ScoreName: plan.Score.Name,
 		ScoreHash: plan.Hash, State: store.PerformancePending, Priority: req.Priority,
-		CueKind: req.CueKind, IdempotencyKey: req.IdempotencyKey, Params: req.Params, CreatedAt: now,
+		CueKind: req.CueKind, CueRef: req.CueRef, IdempotencyKey: req.IdempotencyKey, Params: req.Params, CreatedAt: now,
 	}
 	if ws := plan.Score.Workspace; ws != nil {
 		perf.WorkspaceRepo, perf.WorkspaceRef = ws.Repo, ws.Ref

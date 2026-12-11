@@ -57,13 +57,15 @@ func (s PartState) IsActive() bool {
 
 // Performance is one run of a score
 type Performance struct {
-	ID             string
-	Project        string
-	ScoreName      string
-	ScoreHash      string
-	State          PerformanceState
-	Priority       int
-	CueKind        string
+	ID        string
+	Project   string
+	ScoreName string
+	ScoreHash string
+	State     PerformanceState
+	Priority  int
+	CueKind   string
+	// CueRef names the cue that started it, like cron:proj/score/0; empty when started by hand
+	CueRef         string
 	IdempotencyKey string
 	// Params fill {{ .Params.name }} in section prompts
 	Params map[string]string
@@ -233,4 +235,15 @@ type Sandbox struct {
 	Network string  `json:"network"`
 	Memory  string  `json:"memory,omitempty"`
 	CPUs    float64 `json:"cpus,omitempty"`
+}
+
+// Registration is a score stored on the server under a project, so its cues can start it
+type Registration struct {
+	Project       string
+	Name          string
+	ScoreHash     string
+	Source        string
+	WebhookSecret string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }

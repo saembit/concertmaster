@@ -137,5 +137,6 @@ func newScoreCommand(g *globalFlags) *cobra.Command {
 			return nil
 		},
 	})
+	cmd.AddCommand(newScoreApplyCommand(g), newScoreListCommand(g), newScoreRemoveCommand(g))
 	return cmd
 }

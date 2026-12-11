@@ -33,7 +33,48 @@ type Score struct {
 	Name      string     `yaml:"name" json:"name"`
 	Workspace *Workspace `yaml:"workspace,omitempty" json:"workspace,omitempty"`
 	Budget    *Budget    `yaml:"budget,omitempty" json:"budget,omitempty"`
+	Cues      []Cue      `yaml:"cues,omitempty" json:"cues,omitempty"`
 	Sections  []Section  `yaml:"sections" json:"sections"`
+}
+
+// Cue starts performances of a registered score on its own; exactly one kind is set
+type Cue struct {
+	// Cron is a standard five field schedule in UTC, like "0 3 * * *"
+	Cron        string            `yaml:"cron,omitempty" json:"cron,omitempty"`
+	Webhook     *WebhookCue       `yaml:"webhook,omitempty" json:"webhook,omitempty"`
+	GitHubIssue *GitHubIssueCue   `yaml:"github_issue,omitempty" json:"github_issue,omitempty"`
+	Params      map[string]string `yaml:"params,omitempty" json:"params,omitempty"`
+}
+
+// WebhookCue starts a performance on a signed POST to the score's hook URL
+type WebhookCue struct{}
+
+// GitHubIssueCue starts a performance when an issue in Repo is opened with, or given, Label
+type GitHubIssueCue struct {
+	Repo  string `yaml:"repo" json:"repo"`
+	Label string `yaml:"label" json:"label"`
+}
+
+// Cue kinds, as recorded on the performances they start
+const (
+	CueCron        = "cron"
+	CueWebhook     = "webhook"
+	CueGitHubIssue = "github_issue"
+	MaxCues        = 16
+)
+
+// Kind names which kind of cue this is
+func (c Cue) Kind() string {
+	switch {
+	case c.Cron != "":
+		return CueCron
+	case c.Webhook != nil:
+		return CueWebhook
+	case c.GitHubIssue != nil:
+		return CueGitHubIssue
+	default:
+		return ""
+	}
 }
 
 // Budget caps what one performance may spend; crossing either cap fails it

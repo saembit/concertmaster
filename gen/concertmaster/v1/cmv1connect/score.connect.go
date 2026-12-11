@@ -35,11 +35,21 @@ const (
 const (
 	// ScoreServiceValidateProcedure is the fully-qualified name of the ScoreService's Validate RPC.
 	ScoreServiceValidateProcedure = "/concertmaster.v1.ScoreService/Validate"
+	// ScoreServiceApplyProcedure is the fully-qualified name of the ScoreService's Apply RPC.
+	ScoreServiceApplyProcedure = "/concertmaster.v1.ScoreService/Apply"
+	// ScoreServiceListProcedure is the fully-qualified name of the ScoreService's List RPC.
+	ScoreServiceListProcedure = "/concertmaster.v1.ScoreService/List"
+	// ScoreServiceRemoveProcedure is the fully-qualified name of the ScoreService's Remove RPC.
+	ScoreServiceRemoveProcedure = "/concertmaster.v1.ScoreService/Remove"
 )
 
 // ScoreServiceClient is a client for the concertmaster.v1.ScoreService service.
 type ScoreServiceClient interface {
 	Validate(context.Context, *connect.Request[v1.ValidateScoreRequest]) (*connect.Response[v1.ValidateScoreResponse], error)
+	// Apply registers a score under a project, or replaces it; its webhook secret survives a replace
+	Apply(context.Context, *connect.Request[v1.ApplyScoreRequest]) (*connect.Response[v1.ApplyScoreResponse], error)
+	List(context.Context, *connect.Request[v1.ListScoresRequest]) (*connect.Response[v1.ListScoresResponse], error)
+	Remove(context.Context, *connect.Request[v1.RemoveScoreRequest]) (*connect.Response[v1.RemoveScoreResponse], error)
 }
 
 // NewScoreServiceClient constructs a client for the concertmaster.v1.ScoreService service. By
@@ -59,12 +69,33 @@ func NewScoreServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(scoreServiceMethods.ByName("Validate")),
 			connect.WithClientOptions(opts...),
 		),
+		apply: connect.NewClient[v1.ApplyScoreRequest, v1.ApplyScoreResponse](
+			httpClient,
+			baseURL+ScoreServiceApplyProcedure,
+			connect.WithSchema(scoreServiceMethods.ByName("Apply")),
+			connect.WithClientOptions(opts...),
+		),
+		list: connect.NewClient[v1.ListScoresRequest, v1.ListScoresResponse](
+			httpClient,
+			baseURL+ScoreServiceListProcedure,
+			connect.WithSchema(scoreServiceMethods.ByName("List")),
+			connect.WithClientOptions(opts...),
+		),
+		remove: connect.NewClient[v1.RemoveScoreRequest, v1.RemoveScoreResponse](
+			httpClient,
+			baseURL+ScoreServiceRemoveProcedure,
+			connect.WithSchema(scoreServiceMethods.ByName("Remove")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // scoreServiceClient implements ScoreServiceClient.
 type scoreServiceClient struct {
 	validate *connect.Client[v1.ValidateScoreRequest, v1.ValidateScoreResponse]
+	apply    *connect.Client[v1.ApplyScoreRequest, v1.ApplyScoreResponse]
+	list     *connect.Client[v1.ListScoresRequest, v1.ListScoresResponse]
+	remove   *connect.Client[v1.RemoveScoreRequest, v1.RemoveScoreResponse]
 }
 
 // Validate calls concertmaster.v1.ScoreService.Validate.
@@ -72,9 +103,28 @@ func (c *scoreServiceClient) Validate(ctx context.Context, req *connect.Request[
 	return c.validate.CallUnary(ctx, req)
 }
 
+// Apply calls concertmaster.v1.ScoreService.Apply.
+func (c *scoreServiceClient) Apply(ctx context.Context, req *connect.Request[v1.ApplyScoreRequest]) (*connect.Response[v1.ApplyScoreResponse], error) {
+	return c.apply.CallUnary(ctx, req)
+}
+
+// List calls concertmaster.v1.ScoreService.List.
+func (c *scoreServiceClient) List(ctx context.Context, req *connect.Request[v1.ListScoresRequest]) (*connect.Response[v1.ListScoresResponse], error) {
+	return c.list.CallUnary(ctx, req)
+}
+
+// Remove calls concertmaster.v1.ScoreService.Remove.
+func (c *scoreServiceClient) Remove(ctx context.Context, req *connect.Request[v1.RemoveScoreRequest]) (*connect.Response[v1.RemoveScoreResponse], error) {
+	return c.remove.CallUnary(ctx, req)
+}
+
 // ScoreServiceHandler is an implementation of the concertmaster.v1.ScoreService service.
 type ScoreServiceHandler interface {
 	Validate(context.Context, *connect.Request[v1.ValidateScoreRequest]) (*connect.Response[v1.ValidateScoreResponse], error)
+	// Apply registers a score under a project, or replaces it; its webhook secret survives a replace
+	Apply(context.Context, *connect.Request[v1.ApplyScoreRequest]) (*connect.Response[v1.ApplyScoreResponse], error)
+	List(context.Context, *connect.Request[v1.ListScoresRequest]) (*connect.Response[v1.ListScoresResponse], error)
+	Remove(context.Context, *connect.Request[v1.RemoveScoreRequest]) (*connect.Response[v1.RemoveScoreResponse], error)
 }
 
 // NewScoreServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -90,10 +140,34 @@ func NewScoreServiceHandler(svc ScoreServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(scoreServiceMethods.ByName("Validate")),
 		connect.WithHandlerOptions(opts...),
 	)
+	scoreServiceApplyHandler := connect.NewUnaryHandler(
+		ScoreServiceApplyProcedure,
+		svc.Apply,
+		connect.WithSchema(scoreServiceMethods.ByName("Apply")),
+		connect.WithHandlerOptions(opts...),
+	)
+	scoreServiceListHandler := connect.NewUnaryHandler(
+		ScoreServiceListProcedure,
+		svc.List,
+		connect.WithSchema(scoreServiceMethods.ByName("List")),
+		connect.WithHandlerOptions(opts...),
+	)
+	scoreServiceRemoveHandler := connect.NewUnaryHandler(
+		ScoreServiceRemoveProcedure,
+		svc.Remove,
+		connect.WithSchema(scoreServiceMethods.ByName("Remove")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/concertmaster.v1.ScoreService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ScoreServiceValidateProcedure:
 			scoreServiceValidateHandler.ServeHTTP(w, r)
+		case ScoreServiceApplyProcedure:
+			scoreServiceApplyHandler.ServeHTTP(w, r)
+		case ScoreServiceListProcedure:
+			scoreServiceListHandler.ServeHTTP(w, r)
+		case ScoreServiceRemoveProcedure:
+			scoreServiceRemoveHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -105,4 +179,16 @@ type UnimplementedScoreServiceHandler struct{}
 
 func (UnimplementedScoreServiceHandler) Validate(context.Context, *connect.Request[v1.ValidateScoreRequest]) (*connect.Response[v1.ValidateScoreResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("concertmaster.v1.ScoreService.Validate is not implemented"))
+}
+
+func (UnimplementedScoreServiceHandler) Apply(context.Context, *connect.Request[v1.ApplyScoreRequest]) (*connect.Response[v1.ApplyScoreResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("concertmaster.v1.ScoreService.Apply is not implemented"))
+}
+
+func (UnimplementedScoreServiceHandler) List(context.Context, *connect.Request[v1.ListScoresRequest]) (*connect.Response[v1.ListScoresResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("concertmaster.v1.ScoreService.List is not implemented"))
+}
+
+func (UnimplementedScoreServiceHandler) Remove(context.Context, *connect.Request[v1.RemoveScoreRequest]) (*connect.Response[v1.RemoveScoreResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("concertmaster.v1.ScoreService.Remove is not implemented"))
 }

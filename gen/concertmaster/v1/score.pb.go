@@ -9,6 +9,7 @@ package cmv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -21,6 +22,365 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type Registration struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Project   string                 `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	ScoreHash string                 `protobuf:"bytes,3,opt,name=score_hash,json=scoreHash,proto3" json:"score_hash,omitempty"`
+	// One line per cue, like "cron 0 3 * * *" or "github_issue saembit/x label agent"
+	Cues []string `protobuf:"bytes,4,rep,name=cues,proto3" json:"cues,omitempty"`
+	// Path to POST to for a webhook cue, empty without one
+	WebhookPath string `protobuf:"bytes,5,opt,name=webhook_path,json=webhookPath,proto3" json:"webhook_path,omitempty"`
+	// Only filled by Apply
+	WebhookSecret string                 `protobuf:"bytes,6,opt,name=webhook_secret,json=webhookSecret,proto3" json:"webhook_secret,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Registration) Reset() {
+	*x = Registration{}
+	mi := &file_concertmaster_v1_score_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Registration) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Registration) ProtoMessage() {}
+
+func (x *Registration) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_score_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Registration.ProtoReflect.Descriptor instead.
+func (*Registration) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_score_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *Registration) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *Registration) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Registration) GetScoreHash() string {
+	if x != nil {
+		return x.ScoreHash
+	}
+	return ""
+}
+
+func (x *Registration) GetCues() []string {
+	if x != nil {
+		return x.Cues
+	}
+	return nil
+}
+
+func (x *Registration) GetWebhookPath() string {
+	if x != nil {
+		return x.WebhookPath
+	}
+	return ""
+}
+
+func (x *Registration) GetWebhookSecret() string {
+	if x != nil {
+		return x.WebhookSecret
+	}
+	return ""
+}
+
+func (x *Registration) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+type ApplyScoreRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Project       string                 `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	ScoreYaml     string                 `protobuf:"bytes,2,opt,name=score_yaml,json=scoreYaml,proto3" json:"score_yaml,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyScoreRequest) Reset() {
+	*x = ApplyScoreRequest{}
+	mi := &file_concertmaster_v1_score_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyScoreRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyScoreRequest) ProtoMessage() {}
+
+func (x *ApplyScoreRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_score_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyScoreRequest.ProtoReflect.Descriptor instead.
+func (*ApplyScoreRequest) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_score_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ApplyScoreRequest) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *ApplyScoreRequest) GetScoreYaml() string {
+	if x != nil {
+		return x.ScoreYaml
+	}
+	return ""
+}
+
+type ApplyScoreResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Registration  *Registration          `protobuf:"bytes,1,opt,name=registration,proto3" json:"registration,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyScoreResponse) Reset() {
+	*x = ApplyScoreResponse{}
+	mi := &file_concertmaster_v1_score_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyScoreResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyScoreResponse) ProtoMessage() {}
+
+func (x *ApplyScoreResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_score_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyScoreResponse.ProtoReflect.Descriptor instead.
+func (*ApplyScoreResponse) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_score_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ApplyScoreResponse) GetRegistration() *Registration {
+	if x != nil {
+		return x.Registration
+	}
+	return nil
+}
+
+type ListScoresRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListScoresRequest) Reset() {
+	*x = ListScoresRequest{}
+	mi := &file_concertmaster_v1_score_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListScoresRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListScoresRequest) ProtoMessage() {}
+
+func (x *ListScoresRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_score_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListScoresRequest.ProtoReflect.Descriptor instead.
+func (*ListScoresRequest) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_score_proto_rawDescGZIP(), []int{3}
+}
+
+type ListScoresResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Registrations []*Registration        `protobuf:"bytes,1,rep,name=registrations,proto3" json:"registrations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListScoresResponse) Reset() {
+	*x = ListScoresResponse{}
+	mi := &file_concertmaster_v1_score_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListScoresResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListScoresResponse) ProtoMessage() {}
+
+func (x *ListScoresResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_score_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListScoresResponse.ProtoReflect.Descriptor instead.
+func (*ListScoresResponse) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_score_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ListScoresResponse) GetRegistrations() []*Registration {
+	if x != nil {
+		return x.Registrations
+	}
+	return nil
+}
+
+type RemoveScoreRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Project       string                 `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveScoreRequest) Reset() {
+	*x = RemoveScoreRequest{}
+	mi := &file_concertmaster_v1_score_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveScoreRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveScoreRequest) ProtoMessage() {}
+
+func (x *RemoveScoreRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_score_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveScoreRequest.ProtoReflect.Descriptor instead.
+func (*RemoveScoreRequest) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_score_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *RemoveScoreRequest) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *RemoveScoreRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type RemoveScoreResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveScoreResponse) Reset() {
+	*x = RemoveScoreResponse{}
+	mi := &file_concertmaster_v1_score_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveScoreResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveScoreResponse) ProtoMessage() {}
+
+func (x *RemoveScoreResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_score_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveScoreResponse.ProtoReflect.Descriptor instead.
+func (*RemoveScoreResponse) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_score_proto_rawDescGZIP(), []int{6}
+}
+
 type ValidateScoreRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ScoreYaml     string                 `protobuf:"bytes,1,opt,name=score_yaml,json=scoreYaml,proto3" json:"score_yaml,omitempty"`
@@ -30,7 +390,7 @@ type ValidateScoreRequest struct {
 
 func (x *ValidateScoreRequest) Reset() {
 	*x = ValidateScoreRequest{}
-	mi := &file_concertmaster_v1_score_proto_msgTypes[0]
+	mi := &file_concertmaster_v1_score_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -42,7 +402,7 @@ func (x *ValidateScoreRequest) String() string {
 func (*ValidateScoreRequest) ProtoMessage() {}
 
 func (x *ValidateScoreRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_score_proto_msgTypes[0]
+	mi := &file_concertmaster_v1_score_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -55,7 +415,7 @@ func (x *ValidateScoreRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateScoreRequest.ProtoReflect.Descriptor instead.
 func (*ValidateScoreRequest) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_score_proto_rawDescGZIP(), []int{0}
+	return file_concertmaster_v1_score_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ValidateScoreRequest) GetScoreYaml() string {
@@ -77,7 +437,7 @@ type ValidateScoreResponse struct {
 
 func (x *ValidateScoreResponse) Reset() {
 	*x = ValidateScoreResponse{}
-	mi := &file_concertmaster_v1_score_proto_msgTypes[1]
+	mi := &file_concertmaster_v1_score_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -89,7 +449,7 @@ func (x *ValidateScoreResponse) String() string {
 func (*ValidateScoreResponse) ProtoMessage() {}
 
 func (x *ValidateScoreResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_score_proto_msgTypes[1]
+	mi := &file_concertmaster_v1_score_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -102,7 +462,7 @@ func (x *ValidateScoreResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateScoreResponse.ProtoReflect.Descriptor instead.
 func (*ValidateScoreResponse) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_score_proto_rawDescGZIP(), []int{1}
+	return file_concertmaster_v1_score_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ValidateScoreResponse) GetIsValid() bool {
@@ -137,7 +497,30 @@ var File_concertmaster_v1_score_proto protoreflect.FileDescriptor
 
 const file_concertmaster_v1_score_proto_rawDesc = "" +
 	"\n" +
-	"\x1cconcertmaster/v1/score.proto\x12\x10concertmaster.v1\"5\n" +
+	"\x1cconcertmaster/v1/score.proto\x12\x10concertmaster.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf4\x01\n" +
+	"\fRegistration\x12\x18\n" +
+	"\aproject\x18\x01 \x01(\tR\aproject\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
+	"\n" +
+	"score_hash\x18\x03 \x01(\tR\tscoreHash\x12\x12\n" +
+	"\x04cues\x18\x04 \x03(\tR\x04cues\x12!\n" +
+	"\fwebhook_path\x18\x05 \x01(\tR\vwebhookPath\x12%\n" +
+	"\x0ewebhook_secret\x18\x06 \x01(\tR\rwebhookSecret\x129\n" +
+	"\n" +
+	"updated_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"L\n" +
+	"\x11ApplyScoreRequest\x12\x18\n" +
+	"\aproject\x18\x01 \x01(\tR\aproject\x12\x1d\n" +
+	"\n" +
+	"score_yaml\x18\x02 \x01(\tR\tscoreYaml\"X\n" +
+	"\x12ApplyScoreResponse\x12B\n" +
+	"\fregistration\x18\x01 \x01(\v2\x1e.concertmaster.v1.RegistrationR\fregistration\"\x13\n" +
+	"\x11ListScoresRequest\"Z\n" +
+	"\x12ListScoresResponse\x12D\n" +
+	"\rregistrations\x18\x01 \x03(\v2\x1e.concertmaster.v1.RegistrationR\rregistrations\"B\n" +
+	"\x12RemoveScoreRequest\x12\x18\n" +
+	"\aproject\x18\x01 \x01(\tR\aproject\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\x15\n" +
+	"\x13RemoveScoreResponse\"5\n" +
 	"\x14ValidateScoreRequest\x12\x1d\n" +
 	"\n" +
 	"score_yaml\x18\x01 \x01(\tR\tscoreYaml\"\x89\x01\n" +
@@ -146,9 +529,12 @@ const file_concertmaster_v1_score_proto_rawDesc = "" +
 	"\bproblems\x18\x02 \x03(\tR\bproblems\x12\x1d\n" +
 	"\n" +
 	"score_hash\x18\x03 \x01(\tR\tscoreHash\x12\x1a\n" +
-	"\bsections\x18\x04 \x03(\tR\bsections2k\n" +
+	"\bsections\x18\x04 \x03(\tR\bsections2\xe9\x02\n" +
 	"\fScoreService\x12[\n" +
-	"\bValidate\x12&.concertmaster.v1.ValidateScoreRequest\x1a'.concertmaster.v1.ValidateScoreResponseB<Z:github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1b\x06proto3"
+	"\bValidate\x12&.concertmaster.v1.ValidateScoreRequest\x1a'.concertmaster.v1.ValidateScoreResponse\x12R\n" +
+	"\x05Apply\x12#.concertmaster.v1.ApplyScoreRequest\x1a$.concertmaster.v1.ApplyScoreResponse\x12Q\n" +
+	"\x04List\x12#.concertmaster.v1.ListScoresRequest\x1a$.concertmaster.v1.ListScoresResponse\x12U\n" +
+	"\x06Remove\x12$.concertmaster.v1.RemoveScoreRequest\x1a%.concertmaster.v1.RemoveScoreResponseB<Z:github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1b\x06proto3"
 
 var (
 	file_concertmaster_v1_score_proto_rawDescOnce sync.Once
@@ -162,19 +548,36 @@ func file_concertmaster_v1_score_proto_rawDescGZIP() []byte {
 	return file_concertmaster_v1_score_proto_rawDescData
 }
 
-var file_concertmaster_v1_score_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_concertmaster_v1_score_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_concertmaster_v1_score_proto_goTypes = []any{
-	(*ValidateScoreRequest)(nil),  // 0: concertmaster.v1.ValidateScoreRequest
-	(*ValidateScoreResponse)(nil), // 1: concertmaster.v1.ValidateScoreResponse
+	(*Registration)(nil),          // 0: concertmaster.v1.Registration
+	(*ApplyScoreRequest)(nil),     // 1: concertmaster.v1.ApplyScoreRequest
+	(*ApplyScoreResponse)(nil),    // 2: concertmaster.v1.ApplyScoreResponse
+	(*ListScoresRequest)(nil),     // 3: concertmaster.v1.ListScoresRequest
+	(*ListScoresResponse)(nil),    // 4: concertmaster.v1.ListScoresResponse
+	(*RemoveScoreRequest)(nil),    // 5: concertmaster.v1.RemoveScoreRequest
+	(*RemoveScoreResponse)(nil),   // 6: concertmaster.v1.RemoveScoreResponse
+	(*ValidateScoreRequest)(nil),  // 7: concertmaster.v1.ValidateScoreRequest
+	(*ValidateScoreResponse)(nil), // 8: concertmaster.v1.ValidateScoreResponse
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
 }
 var file_concertmaster_v1_score_proto_depIdxs = []int32{
-	0, // 0: concertmaster.v1.ScoreService.Validate:input_type -> concertmaster.v1.ValidateScoreRequest
-	1, // 1: concertmaster.v1.ScoreService.Validate:output_type -> concertmaster.v1.ValidateScoreResponse
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	9, // 0: concertmaster.v1.Registration.updated_at:type_name -> google.protobuf.Timestamp
+	0, // 1: concertmaster.v1.ApplyScoreResponse.registration:type_name -> concertmaster.v1.Registration
+	0, // 2: concertmaster.v1.ListScoresResponse.registrations:type_name -> concertmaster.v1.Registration
+	7, // 3: concertmaster.v1.ScoreService.Validate:input_type -> concertmaster.v1.ValidateScoreRequest
+	1, // 4: concertmaster.v1.ScoreService.Apply:input_type -> concertmaster.v1.ApplyScoreRequest
+	3, // 5: concertmaster.v1.ScoreService.List:input_type -> concertmaster.v1.ListScoresRequest
+	5, // 6: concertmaster.v1.ScoreService.Remove:input_type -> concertmaster.v1.RemoveScoreRequest
+	8, // 7: concertmaster.v1.ScoreService.Validate:output_type -> concertmaster.v1.ValidateScoreResponse
+	2, // 8: concertmaster.v1.ScoreService.Apply:output_type -> concertmaster.v1.ApplyScoreResponse
+	4, // 9: concertmaster.v1.ScoreService.List:output_type -> concertmaster.v1.ListScoresResponse
+	6, // 10: concertmaster.v1.ScoreService.Remove:output_type -> concertmaster.v1.RemoveScoreResponse
+	7, // [7:11] is the sub-list for method output_type
+	3, // [3:7] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_concertmaster_v1_score_proto_init() }
@@ -188,7 +591,7 @@ func file_concertmaster_v1_score_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_concertmaster_v1_score_proto_rawDesc), len(file_concertmaster_v1_score_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

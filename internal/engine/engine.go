@@ -34,8 +34,9 @@ const (
 
 // Actors written to the journal
 const (
-	ActorSystem = "system"
-	ActorChair  = "chair"
+	ActorSystem   = "system"
+	ActorChair    = "chair"
+	ActorOperator = "operator"
 )
 
 // Options configures an Engine

@@ -22,6 +22,7 @@ import (
 const (
 	DefaultReapInterval  = 5 * time.Second
 	DefaultSweepInterval = 10 * time.Second
+	DefaultCueInterval   = 30 * time.Second
 	shutdownGrace        = 10 * time.Second
 	readHeaderTimeout    = 10 * time.Second
 )
@@ -38,6 +39,12 @@ type Options struct {
 	// TLSCert and TLSKey serve HTTPS when both are set
 	TLSCert string
 	TLSKey  string
+	// GitHubWebhookSecret turns on POST /hooks/github
+	GitHubWebhookSecret string
+	// CueInterval is how often cron cues are checked
+	CueInterval time.Duration
+	// Now is the clock hook signatures are checked against; nil means time.Now
+	Now func() time.Time
 }
 
 // Server is the control plane process
@@ -46,6 +53,10 @@ type Server struct {
 	handler  http.Handler
 	stopping chan struct{}
 	stopOnce sync.Once
+	hooks    *hooks
+	// background holds cue starts still running, and baseCancel ends them on shutdown
+	background sync.WaitGroup
+	baseCancel context.CancelFunc
 }
 
 // New builds the HTTP handler and validates options
@@ -62,19 +73,35 @@ func New(opts Options) (*Server, error) {
 	if opts.SweepInterval <= 0 {
 		opts.SweepInterval = DefaultSweepInterval
 	}
+	if opts.CueInterval <= 0 {
+		opts.CueInterval = DefaultCueInterval
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
 	interceptors := connect.WithInterceptors(authInterceptor(opts.Tokens))
 	stopping := make(chan struct{})
 	mux := http.NewServeMux()
-	mux.Handle(cmv1connect.NewPerformanceServiceHandler(&performanceHandler{eng: opts.Engine, log: opts.Logger, relay: opts.Relay}, interceptors))
+	start := &starter{eng: opts.Engine, relay: opts.Relay, log: opts.Logger}
+	mux.Handle(cmv1connect.NewPerformanceServiceHandler(&performanceHandler{eng: opts.Engine, log: opts.Logger, starter: start}, interceptors))
 	mux.Handle(cmv1connect.NewChairServiceHandler(&chairHandler{eng: opts.Engine, log: opts.Logger, stopping: stopping, relay: opts.Relay}, interceptors))
 	mux.Handle(cmv1connect.NewFleetServiceHandler(&fleetHandler{eng: opts.Engine, log: opts.Logger}, interceptors))
 	if opts.Relay != nil {
 		mux.Handle(relay.URLPrefix, relayAuth(opts.Tokens, opts.Relay.Handler()))
 	}
-	mux.Handle(cmv1connect.NewScoreServiceHandler(scoreHandler{}, interceptors))
+	mux.Handle(cmv1connect.NewScoreServiceHandler(&scoreHandler{eng: opts.Engine, log: opts.Logger}, interceptors))
+	srv := &Server{opts: opts, stopping: stopping}
+	baseCtx, baseCancel := context.WithCancel(context.Background())
+	srv.baseCancel = baseCancel
+	srv.hooks = &hooks{
+		eng: opts.Engine, starter: start, log: opts.Logger, githubSecret: opts.GitHubWebhookSecret,
+		now: opts.Now, background: &srv.background, baseCtx: baseCtx,
+	}
+	srv.hooks.routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
-	return &Server{opts: opts, handler: mux, stopping: stopping}, nil
+	srv.handler = mux
+	return srv, nil
 }
 
 // Handler exposes the HTTP handler, for tests and embedding
@@ -103,8 +130,26 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		return httpServer.Shutdown(shutdownCtx)
 	})
 	group.Go(func() error { return s.reapLoop(groupCtx) })
+	group.Go(func() error { return s.cueLoop(groupCtx) })
 	group.Go(func() error { return s.sweepLoop(groupCtx) })
-	return group.Wait()
+	err := group.Wait()
+	// Cue starts still running end with the server
+	s.baseCancel()
+	s.background.Wait()
+	return err
+}
+
+func (s *Server) cueLoop(ctx context.Context) error {
+	ticker := time.NewTicker(s.opts.CueInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			s.hooks.fireCrons(ctx)
+		}
+	}
 }
 
 // serveHTTP serves TLS when a certificate is configured; HTTP/2 then comes from ALPN

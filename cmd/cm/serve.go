@@ -31,6 +31,7 @@ type serverFlags struct {
 	tlsCert       string
 	tlsKey        string
 	dailyUSD      float64
+	githubSecret  string
 }
 
 func addServerFlags(cmd *cobra.Command, s *serverFlags) {
@@ -43,6 +44,7 @@ func addServerFlags(cmd *cobra.Command, s *serverFlags) {
 	flags.StringVar(&s.relayDir, "relay-dir", os.Getenv("CM_RELAY_DIR"), "git relay directory, next to the database by default (CM_RELAY_DIR)")
 	flags.BoolVar(&s.isNoRelay, "no-relay", false, "run without the git relay; chairs fall back to local scratch dirs")
 	flags.BoolVar(&s.isLocalRepos, "allow-local-workspaces", false, "let scores fetch workspaces from paths on the server, not just https and ssh")
+	flags.StringVar(&s.githubSecret, "github-webhook-secret", os.Getenv("CM_GITHUB_WEBHOOK_SECRET"), "secret of the GitHub webhook that sends issue events to /hooks/github (CM_GITHUB_WEBHOOK_SECRET)")
 	flags.Float64Var(&s.dailyUSD, "daily-usd", 0, "stop leasing once a day's recorded spend (UTC) reaches this many dollars; 0 is no cap")
 	flags.StringVar(&s.tlsCert, "tls-cert", os.Getenv("CM_TLS_CERT"), "TLS certificate PEM file (CM_TLS_CERT)")
 	flags.StringVar(&s.tlsKey, "tls-key", os.Getenv("CM_TLS_KEY"), "TLS private key PEM file (CM_TLS_KEY)")
@@ -136,6 +138,7 @@ func buildServer(ctx context.Context, s *serverFlags, log *slog.Logger) (*server
 	eng := engine.New(engine.Options{Store: db, Logger: log, LeaseTTL: s.leaseTTL, DailyUSD: s.dailyUSD})
 	srv, err := server.New(server.Options{
 		Engine: eng, Tokens: tokens, Logger: log, Relay: buildRelay(s, log), TLSCert: s.tlsCert, TLSKey: s.tlsKey,
+		GitHubWebhookSecret: s.githubSecret,
 	})
 	if err != nil {
 		closeDB()

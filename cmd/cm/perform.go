@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"time"
 
 	"connectrpc.com/connect"
@@ -24,19 +25,18 @@ func newPerformCommand(g *globalFlags) *cobra.Command {
 		params   map[string]string
 	)
 	cmd := &cobra.Command{
-		Use:   "perform <score.yaml>",
-		Short: "Start a performance of a score",
+		Use:   "perform <score.yaml | registered-score>",
+		Short: "Start a performance of a score file, or of a score registered with cm score apply",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			source, err := os.ReadFile(args[0])
-			if err != nil {
-				return fmt.Errorf("read score: %w", err)
+			req := &cmv1.PerformRequest{Project: project, Priority: priority, IdempotencyKey: key, Params: params}
+			if err := fillScore(req, args[0]); err != nil {
+				return err
 			}
 			clients, err := g.clients()
 			if err != nil {
 				return err
 			}
-			req := &cmv1.PerformRequest{Project: project, ScoreYaml: string(source), Priority: priority, IdempotencyKey: key, Params: params}
 			resp, err := clients.Performances.Perform(cmd.Context(), connect.NewRequest(req))
 			if err != nil {
 				return explain(err)
@@ -117,3 +117,20 @@ func explain(err error) error {
 		return err
 	}
 }
+
+// fillScore reads a score file, or names a registered score when no such file exists
+func fillScore(req *cmv1.PerformRequest, arg string) error {
+	source, err := os.ReadFile(arg) // #nosec G304 -- the operator names their own score file
+	if err == nil {
+		req.ScoreYaml = string(source)
+		return nil
+	}
+	if errors.Is(err, os.ErrNotExist) && registeredName.MatchString(arg) {
+		req.ScoreName = arg
+		return nil
+	}
+	return fmt.Errorf("read score: %w", err)
+}
+
+// registeredName is what a registered score's name looks like, as opposed to a path
+var registeredName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)

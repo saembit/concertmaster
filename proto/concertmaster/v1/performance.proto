@@ -23,6 +23,8 @@ message PerformRequest {
   string idempotency_key = 4;
   // Values for {{ .Params.name }} in section prompts
   map<string, string> params = 5;
+  // Runs the score registered under project with this name, instead of score_yaml
+  string score_name = 6;
 }
 
 message PerformResponse {

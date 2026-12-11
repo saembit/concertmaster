@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 
 	"connectrpc.com/connect"
@@ -11,35 +10,36 @@ import (
 	"github.com/saembit/concertmaster/gen/concertmaster/v1/cmv1connect"
 	"github.com/saembit/concertmaster/internal/convert"
 	"github.com/saembit/concertmaster/internal/engine"
-	"github.com/saembit/concertmaster/internal/relay"
-	"github.com/saembit/concertmaster/internal/score"
 	"github.com/saembit/concertmaster/internal/store"
 )
 
 const maxScoreBytes = 256 * 1024
 
 type performanceHandler struct {
-	eng   *engine.Engine
-	log   *slog.Logger
-	relay *relay.Relay
+	eng     *engine.Engine
+	log     *slog.Logger
+	starter *starter
 }
 
 var _ cmv1connect.PerformanceServiceHandler = (*performanceHandler)(nil)
 
 func (h *performanceHandler) Perform(ctx context.Context, req *connect.Request[cmv1.PerformRequest]) (*connect.Response[cmv1.PerformResponse], error) {
 	msg := req.Msg
+	if msg.ScoreName != "" && msg.ScoreYaml == "" {
+		reg, err := h.eng.Registration(ctx, projectOr(msg.Project), msg.ScoreName)
+		if err != nil {
+			return nil, h.fail("perform", err)
+		}
+		msg.ScoreYaml = reg.Source
+	}
 	if len(msg.ScoreYaml) == 0 || len(msg.ScoreYaml) > maxScoreBytes {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("score_yaml must be 1 byte to 256 KiB"))
 	}
 	start := engine.StartRequest{
 		Project: msg.Project, ScoreYAML: []byte(msg.ScoreYaml), Priority: int(msg.Priority),
 		IdempotencyKey: msg.IdempotencyKey, CueKind: "manual", Actor: "operator", Params: msg.Params,
-		ID: engine.NewPerformanceID(),
 	}
-	if err := h.prepareWorkspace(ctx, &start); err != nil {
-		return nil, err
-	}
-	perf, err := h.eng.Start(ctx, start)
+	perf, err := h.starter.start(ctx, start)
 	if err != nil {
 		return nil, h.fail("perform", err)
 	}
@@ -48,38 +48,6 @@ func (h *performanceHandler) Perform(ctx context.Context, req *connect.Request[c
 		return nil, h.fail("perform read back", err)
 	}
 	return connect.NewResponse(&cmv1.PerformResponse{Performance: toPerformance(view.Performance, view.Parts)}), nil
-}
-
-// prepareWorkspace makes the project's relay repo and fetches the score's upstream code into it
-// before the performance exists, so its first sections can start right away
-func (h *performanceHandler) prepareWorkspace(ctx context.Context, req *engine.StartRequest) error {
-	if h.relay == nil {
-		return nil
-	}
-	if req.Project == "" {
-		req.Project = "default"
-	}
-	if !relay.ValidProject(req.Project) {
-		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("project %q is not a valid name", req.Project))
-	}
-	plan, err := score.Compile(req.ScoreYAML)
-	if err != nil {
-		return h.fail("perform", err)
-	}
-	if plan.Score.Workspace == nil {
-		if err := h.relay.Ensure(ctx, req.Project); err != nil {
-			return h.fail("relay", err)
-		}
-		return nil
-	}
-	ws := plan.Score.Workspace
-	sha, err := h.relay.FetchBase(ctx, req.Project, req.ID, ws.Repo, ws.Ref)
-	if err != nil {
-		h.log.Warn("workspace fetch failed", "repo", ws.Repo, "ref", ws.Ref, "err", err)
-		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("fetch workspace %s at %s: the server could not reach it", ws.Repo, ws.Ref))
-	}
-	req.BaseSHA = sha
-	return nil
 }
 
 func (h *performanceHandler) Get(ctx context.Context, req *connect.Request[cmv1.GetPerformanceRequest]) (*connect.Response[cmv1.GetPerformanceResponse], error) {
@@ -134,4 +102,11 @@ func (h *performanceHandler) fail(op string, err error) error {
 		h.log.Error("performance api failed", "op", op, "err", err)
 	}
 	return mapped
+}
+
+func projectOr(project string) string {
+	if project == "" {
+		return "default"
+	}
+	return project
 }

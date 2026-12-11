@@ -29,7 +29,9 @@ type PerformRequest struct {
 	// Same key twice returns the first performance instead of starting another
 	IdempotencyKey string `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
 	// Values for {{ .Params.name }} in section prompts
-	Params        map[string]string `protobuf:"bytes,5,rep,name=params,proto3" json:"params,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Params map[string]string `protobuf:"bytes,5,rep,name=params,proto3" json:"params,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Runs the score registered under project with this name, instead of score_yaml
+	ScoreName     string `protobuf:"bytes,6,opt,name=score_name,json=scoreName,proto3" json:"score_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -97,6 +99,13 @@ func (x *PerformRequest) GetParams() map[string]string {
 		return x.Params
 	}
 	return nil
+}
+
+func (x *PerformRequest) GetScoreName() string {
+	if x != nil {
+		return x.ScoreName
+	}
+	return ""
 }
 
 type PerformResponse struct {
@@ -565,14 +574,16 @@ var File_concertmaster_v1_performance_proto protoreflect.FileDescriptor
 
 const file_concertmaster_v1_performance_proto_rawDesc = "" +
 	"\n" +
-	"\"concertmaster/v1/performance.proto\x12\x10concertmaster.v1\x1a\x1dconcertmaster/v1/common.proto\"\x8f\x02\n" +
+	"\"concertmaster/v1/performance.proto\x12\x10concertmaster.v1\x1a\x1dconcertmaster/v1/common.proto\"\xae\x02\n" +
 	"\x0ePerformRequest\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x12\x1d\n" +
 	"\n" +
 	"score_yaml\x18\x02 \x01(\tR\tscoreYaml\x12\x1a\n" +
 	"\bpriority\x18\x03 \x01(\x05R\bpriority\x12'\n" +
 	"\x0fidempotency_key\x18\x04 \x01(\tR\x0eidempotencyKey\x12D\n" +
-	"\x06params\x18\x05 \x03(\v2,.concertmaster.v1.PerformRequest.ParamsEntryR\x06params\x1a9\n" +
+	"\x06params\x18\x05 \x03(\v2,.concertmaster.v1.PerformRequest.ParamsEntryR\x06params\x12\x1d\n" +
+	"\n" +
+	"score_name\x18\x06 \x01(\tR\tscoreName\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"R\n" +

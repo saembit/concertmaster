@@ -110,6 +110,32 @@ A chair offers `claude-code` when it finds `claude-agent-acp` or `claude-code-ac
 
 > Running a consumer subscription unattended around the clock may break your provider's terms; API keys are the safe path.
 
+### Cues
+
+Register a score and it starts on its own:
+
+```yaml
+name: triage
+cues:
+  - cron: "0 3 * * *"                               # UTC
+    params: { task: "sweep the flaky tests" }
+  - webhook: {}                                     # POST /hooks/<project>/triage, HMAC signed
+  - github_issue: { repo: you/your-repo, label: agent }
+sections:
+  - name: code
+    instrument: claude-code
+    permissions: read_only
+    prompt: "Look into {{ .Params.issue_title }}: {{ .Params.issue_body }}"
+```
+
+```sh
+cm score apply triage.yaml --project web       # prints the webhook URL and secret once
+cm server --github-webhook-secret "$SECRET"    # then point a GitHub issues webhook at /hooks/github
+cm perform triage --project web                # or run it by hand
+```
+
+A cron cue skips a tick while its last run is still going, and a webhook `key` or a GitHub redelivery never starts the same work twice. Issue text is written by whoever opened the issue, so treat it as untrusted in prompts.
+
 ### Across machines
 
 ```sh
@@ -150,6 +176,7 @@ With no `workspace`, a performance starts from an empty repository; with the rel
 | `cm perform <score>` | Start a performance (`--wait`, `-p name=value`, `--key`, `--priority`, `--project`) |
 | `cm ps` / `cm get <id>` / `cm cancel <id>` | Inspect and stop performances |
 | `cm diff <part-id>` | The diff a part left in its workdir |
+| `cm score apply <score>` / `cm score list` / `cm score remove <name>` | Register a score so its cues start it |
 | `cm chairs` | Chairs the server has seen, their labels and how many parts they hold |
 | `cm score validate <score>` | Check a score offline |
 | `cm version` | Build info |

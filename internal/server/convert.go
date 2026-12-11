@@ -114,6 +114,10 @@ func toConnectError(err error) error {
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, engine.ErrNotFound):
 		return connect.NewError(connect.CodeNotFound, err)
+	case errors.Is(err, errBadProject):
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, errWorkspaceFetch), errors.Is(err, engine.ErrNoCues):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, engine.ErrStaleLease), errors.Is(err, engine.ErrTerminal), errors.Is(err, engine.ErrNoWorkspace):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, store.ErrConflict):

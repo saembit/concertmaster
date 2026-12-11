@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/robfig/cron/v3"
 	"regexp"
 	"strings"
 	"time"
@@ -104,6 +105,7 @@ func validate(s Score) []string {
 	}
 	problems = append(problems, validateWorkspace(s.Workspace)...)
 	problems = append(problems, validateBudget(s.Budget)...)
+	problems = append(problems, validateCues(s.Cues)...)
 	if len(s.Sections) == 0 {
 		return append(problems, "sections: at least one section is required")
 	}
@@ -371,4 +373,68 @@ func validateSandbox(at string, sec Section) []string {
 		problems = append(problems, at+".sandbox.cpus must be between 0 and 256")
 	}
 	return problems
+}
+
+var (
+	// repoPattern is a GitHub owner/name
+	repoPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$`)
+	// paramPattern is a name usable as {{ .Params.name }}
+	paramPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+)
+
+func validateCues(cues []Cue) []string {
+	var problems []string
+	if len(cues) > MaxCues {
+		problems = append(problems, fmt.Sprintf("cues: at most %d", MaxCues))
+	}
+	webhooks := 0
+	for i, c := range cues {
+		at := fmt.Sprintf("cues[%d]", i)
+		set := 0
+		for _, isSet := range []bool{c.Cron != "", c.Webhook != nil, c.GitHubIssue != nil} {
+			if isSet {
+				set++
+			}
+		}
+		if set != 1 {
+			problems = append(problems, at+": set exactly one of cron, webhook or github_issue")
+			continue
+		}
+		problems = append(problems, validateCue(at, c)...)
+		if c.Webhook != nil {
+			webhooks++
+		}
+	}
+	if webhooks > 1 {
+		problems = append(problems, "cues: one webhook per score; it takes params in the request")
+	}
+	return problems
+}
+
+func validateCue(at string, c Cue) []string {
+	var problems []string
+	if c.Cron != "" {
+		if _, err := ParseCron(c.Cron); err != nil {
+			problems = append(problems, fmt.Sprintf("%s.cron %q: %v", at, c.Cron, err))
+		}
+	}
+	if gh := c.GitHubIssue; gh != nil {
+		if !repoPattern.MatchString(gh.Repo) {
+			problems = append(problems, fmt.Sprintf("%s.github_issue.repo %q must look like owner/name", at, gh.Repo))
+		}
+		if strings.TrimSpace(gh.Label) == "" || len(gh.Label) > 50 {
+			problems = append(problems, at+".github_issue.label is required (at most 50 characters)")
+		}
+	}
+	for k := range c.Params {
+		if !paramPattern.MatchString(k) {
+			problems = append(problems, fmt.Sprintf("%s.params: %q must match %s", at, k, paramPattern))
+		}
+	}
+	return problems
+}
+
+// ParseCron reads a standard five field schedule
+func ParseCron(spec string) (cron.Schedule, error) {
+	return cron.ParseStandard(spec)
 }

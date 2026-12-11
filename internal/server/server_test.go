@@ -19,13 +19,20 @@ const oneSection = "name: s\nsections:\n  - {name: a, instrument: shell, run: 't
 
 func newTestServer(t *testing.T, tokens Tokens) string {
 	t.Helper()
+	return newTestServerWith(t, func(o *Options) { o.Tokens = tokens })
+}
+
+func newTestServerWith(t *testing.T, adjust func(*Options)) string {
+	t.Helper()
 	db, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "cm.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv, err := New(Options{Engine: engine.New(engine.Options{Store: db, Logger: quiet}), Tokens: tokens, Logger: quiet})
+	opts := Options{Engine: engine.New(engine.Options{Store: db, Logger: quiet}), Logger: quiet}
+	adjust(&opts)
+	srv, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}

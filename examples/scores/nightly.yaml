@@ -1,0 +1,24 @@
+# Runs the test suite every night in a sandbox and lets an agent look at what broke. Register it with:
+#   cm score apply examples/scores/nightly.yaml --project demo
+name: nightly
+cues:
+  - cron: "0 3 * * *"
+workspace:
+  repo: https://github.com/you/your-repo.git
+  ref: main
+budget:
+  usd: 3
+sections:
+  - name: test
+    instrument: shell
+    run: go test ./... 2>&1 | tail -200
+    sandbox: { image: "golang:1.26", network: open, memory: 4g }
+    timeout: 20m
+  - name: triage
+    instrument: claude-code
+    fallback: [codex]
+    needs: [test]
+    permissions: read_only
+    prompt: |
+      The nightly test run of this repo finished. Read the code and write TRIAGE.md listing anything
+      that looks flaky or slow, with the file and test name for each.
