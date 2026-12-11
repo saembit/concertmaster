@@ -12,8 +12,20 @@ import (
 
 // Leased is one part handed to a chair, with its prompt rendered for this attempt
 type Leased struct {
-	Part   store.Part
-	Prompt string
+	Part        store.Part
+	Prompt      string
+	Performance store.Performance
+	// Inputs are the checkpoints the part starts from: its own last success first, then each need's
+	Inputs []Input
+}
+
+// Input is one checkpoint a part builds on
+type Input struct {
+	Section string
+	PartID  string
+	SHA     string
+	// LeaseEpoch is the lease whose result this is; together with PartID it names the relay ref
+	LeaseEpoch int64
 }
 
 // Lease hands up to offer.FreeSlots queued parts to a chair. Each lease bumps the part's epoch,
@@ -88,7 +100,59 @@ func (e *Engine) leaseOne(ctx context.Context, tx store.Tx, part store.Part, cha
 	if err := e.journal(ctx, tx, ActorChair, "part", part.ID, "part.leased", data); err != nil {
 		return Leased{}, err
 	}
-	return Leased{Part: part, Prompt: e.renderPrompt(perf, part)}, nil
+	inputs, err := inputsFor(ctx, tx, perf, part)
+	if err != nil {
+		return Leased{}, err
+	}
+	return Leased{Part: part, Prompt: e.renderPrompt(perf, part), Performance: perf, Inputs: inputs}, nil
+}
+
+// inputsFor picks the checkpoints a part starts from. A section that already succeeded once builds on
+// its own last result, so a fix loop continues the work instead of starting over; each need's latest
+// success is merged on top
+func inputsFor(ctx context.Context, tx store.Tx, perf store.Performance, part store.Part) ([]Input, error) {
+	plan, err := planFor(ctx, tx, perf)
+	if err != nil {
+		return nil, err
+	}
+	sec, isKnown := plan.Section(part.Section)
+	if !isKnown {
+		return nil, nil
+	}
+	parts, err := tx.ListParts(ctx, perf.ID)
+	if err != nil {
+		return nil, err
+	}
+	succeeded := latestCheckpoints(parts)
+	var inputs []Input
+	seen := map[string]bool{}
+	add := func(section string) {
+		p, isFound := succeeded[section]
+		if !isFound || p.ID == part.ID || seen[p.Checkpoint] {
+			return
+		}
+		seen[p.Checkpoint] = true
+		inputs = append(inputs, Input{Section: section, PartID: p.ID, SHA: p.Checkpoint, LeaseEpoch: p.LeaseEpoch})
+	}
+	add(sec.Name)
+	for _, need := range sec.Needs {
+		add(need)
+	}
+	return inputs, nil
+}
+
+// latestCheckpoints maps each section to its newest succeeded part that left a checkpoint
+func latestCheckpoints(parts []store.Part) map[string]store.Part {
+	out := map[string]store.Part{}
+	for _, p := range parts {
+		if p.State != store.PartSucceeded || p.Checkpoint == "" {
+			continue
+		}
+		if prev, isFound := out[p.Section]; !isFound || p.Seq > prev.Seq {
+			out[p.Section] = p
+		}
+	}
+	return out
 }
 
 // renderPrompt fills the section's prompt template; scores are validated at start, so a failure

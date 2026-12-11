@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/saembit/concertmaster/gen/concertmaster/v1/cmv1connect"
 	"github.com/saembit/concertmaster/internal/engine"
+	"github.com/saembit/concertmaster/internal/relay"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -32,6 +33,11 @@ type Options struct {
 	Logger        *slog.Logger
 	ReapInterval  time.Duration
 	SweepInterval time.Duration
+	// Relay serves workspaces to chairs; nil runs without one, and chairs fall back to scratch dirs
+	Relay *relay.Relay
+	// TLSCert and TLSKey serve HTTPS when both are set
+	TLSCert string
+	TLSKey  string
 }
 
 // Server is the control plane process
@@ -59,8 +65,12 @@ func New(opts Options) (*Server, error) {
 	interceptors := connect.WithInterceptors(authInterceptor(opts.Tokens))
 	stopping := make(chan struct{})
 	mux := http.NewServeMux()
-	mux.Handle(cmv1connect.NewPerformanceServiceHandler(&performanceHandler{eng: opts.Engine, log: opts.Logger}, interceptors))
-	mux.Handle(cmv1connect.NewChairServiceHandler(&chairHandler{eng: opts.Engine, log: opts.Logger, stopping: stopping}, interceptors))
+	mux.Handle(cmv1connect.NewPerformanceServiceHandler(&performanceHandler{eng: opts.Engine, log: opts.Logger, relay: opts.Relay}, interceptors))
+	mux.Handle(cmv1connect.NewChairServiceHandler(&chairHandler{eng: opts.Engine, log: opts.Logger, stopping: stopping, relay: opts.Relay}, interceptors))
+	mux.Handle(cmv1connect.NewFleetServiceHandler(&fleetHandler{eng: opts.Engine, log: opts.Logger}, interceptors))
+	if opts.Relay != nil {
+		mux.Handle(relay.URLPrefix, relayAuth(opts.Tokens, opts.Relay.Handler()))
+	}
 	mux.Handle(cmv1connect.NewScoreServiceHandler(scoreHandler{}, interceptors))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
@@ -79,7 +89,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.Go(func() error {
-		if err := httpServer.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := s.serveHTTP(httpServer, ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("http serve: %w", err)
 		}
 		return nil
@@ -95,6 +105,15 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	group.Go(func() error { return s.reapLoop(groupCtx) })
 	group.Go(func() error { return s.sweepLoop(groupCtx) })
 	return group.Wait()
+}
+
+// serveHTTP serves TLS when a certificate is configured; HTTP/2 then comes from ALPN
+func (s *Server) serveHTTP(httpServer *http.Server, ln net.Listener) error {
+	if s.opts.TLSCert != "" && s.opts.TLSKey != "" {
+		httpServer.Protocols.SetHTTP2(true)
+		return httpServer.ServeTLS(ln, s.opts.TLSCert, s.opts.TLSKey)
+	}
+	return httpServer.Serve(ln)
 }
 
 func (s *Server) reapLoop(ctx context.Context) error {

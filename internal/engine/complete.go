@@ -61,7 +61,15 @@ type Completion struct {
 	Diff            string
 	IsDiffTruncated bool
 	RetryAfter      time.Duration
+	// Checkpoint and BaseSHA are the relay commits the part ended and started at
+	Checkpoint string
+	BaseSHA    string
+	// FailureClass is the chair's own diagnosis, like merge_conflict
+	FailureClass string
 }
+
+// Chair side failure classes the engine accepts
+var chairFailureClasses = map[string]bool{"merge_conflict": true, "workspace": true}
 
 type attemptFailure struct {
 	class       string
@@ -99,7 +107,15 @@ func (e *Engine) CompletePart(ctx context.Context, c Completion) error {
 				outputTail: outputTail, notBefore: e.clock.Now().Add(rateLimitWait(part, c.RetryAfter))}
 			return e.failAttempt(ctx, tx, part, failure)
 		default:
-			failure := attemptFailure{class: string(c.Reason), isRetryable: true, exitCode: c.ExitCode, outputTail: outputTail}
+			class := string(c.Reason)
+			if chairFailureClasses[c.FailureClass] {
+				class = c.FailureClass
+			}
+			// Merging the same inputs again conflicts the same way, so a conflict is not retried; a
+			// workspace failure is the platform's (relay down, git missing) and uses the infra budget
+			isRetryable := class != "merge_conflict"
+			isInfra := class == "workspace"
+			failure := attemptFailure{class: class, isRetryable: isRetryable, isInfra: isInfra, exitCode: c.ExitCode, outputTail: outputTail}
 			return e.failAttempt(ctx, tx, part, failure)
 		}
 	}))
@@ -117,6 +133,9 @@ func (e *Engine) recordRun(ctx context.Context, tx store.Tx, part store.Part, c 
 		return store.Part{}, err
 	}
 	part.Usage = part.Usage.Add(c.Usage)
+	if c.Checkpoint != "" {
+		part.Checkpoint, part.BaseSHA = c.Checkpoint, c.BaseSHA
+	}
 	if !c.HasDiff {
 		return part, nil
 	}

@@ -27,9 +27,20 @@ var AgentInstruments = map[string]bool{"claude-code": true, "codex": true}
 
 // Score is the YAML document as written
 type Score struct {
-	Name     string    `yaml:"name" json:"name"`
-	Sections []Section `yaml:"sections" json:"sections"`
+	Name      string     `yaml:"name" json:"name"`
+	Workspace *Workspace `yaml:"workspace,omitempty" json:"workspace,omitempty"`
+	Sections  []Section  `yaml:"sections" json:"sections"`
 }
+
+// Workspace names the code a performance starts from; the server fetches it into its git relay
+type Workspace struct {
+	Repo string `yaml:"repo" json:"repo"`
+	// Ref is a branch, tag or commit; HEAD when empty
+	Ref string `yaml:"ref,omitempty" json:"ref,omitempty"`
+}
+
+// DefaultWorkspaceRef is fetched when a workspace names no ref
+const DefaultWorkspaceRef = "HEAD"
 
 // Section is one stage of a score
 type Section struct {

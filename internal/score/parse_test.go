@@ -147,3 +147,23 @@ func TestRenderPrompt(t *testing.T) {
 		t.Fatalf("explicit feedback: %q", got)
 	}
 }
+
+func TestWorkspaceValidation(t *testing.T) {
+	base := "\nsections:\n  - {name: x, instrument: shell, run: ls}\n"
+	good, err := Parse([]byte("name: a\nworkspace: {repo: https://github.com/saembit/x}" + base))
+	if err != nil || good.Workspace.Ref != DefaultWorkspaceRef {
+		t.Fatalf("good workspace: %+v %v", good.Workspace, err)
+	}
+	bad := map[string]string{
+		"option injection": "workspace: {repo: --upload-pack=evil}",
+		"ext transport":    "workspace: {repo: 'ext::sh -c evil'}",
+		"bad ref":          "workspace: {repo: x, ref: '-x'}",
+		"dotdot ref":       "workspace: {repo: x, ref: 'a..b'}",
+		"missing repo":     "workspace: {ref: main}",
+	}
+	for name, ws := range bad {
+		if _, err := Parse([]byte("name: a\n" + ws + base)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

@@ -241,16 +241,19 @@ queued ──► leased ──► running ──► succeeded                   
 
 ### 7.4 Checkpoints and workspace transport
 
-Git carries the workspace between chairs.
+Git carries the workspace between chairs, through the **concertmaster git relay**: one bare repo per project on the server (`<data dir>/relay/<project>.git`), served at `/git/<project>.git` by `git http-backend` and authenticated with the chair token (fetch and push) or the operator token (fetch only). A pre-receive hook refuses any ref outside `refs/cm/perf/`.
 
-- Every chair keeps a bare mirror per repo (`~/.cache/cm/repos/<hash>.git`) and creates one worktree per part.
-- At the start of a part, the chair fetches the performance's checkpoint ref, `refs/cm/perf/<perf_id>/<section>`, or the base branch for the first section.
-- At the end, the chair commits the work and pushes it to `refs/cm/perf/<perf_id>/<section>` on the **concertmaster git relay**, a bare repo per project on the server that is served over smart HTTP and authenticated with the chair token. Then the `diff` motif records base and head SHAs.
-- The final output section pushes the last ref to GitHub as a branch and opens the PR. Only that section holds push credentials for GitHub.
+- A score names its upstream with `workspace: { repo, ref }`. Before the performance exists the server fetches it into `refs/cm/perf/<perf_id>/base` using its own git credentials, so chairs never hold GitHub credentials. Without a `workspace` the performance starts from an empty repository.
+- At lease the engine picks the part's inputs: the section's own latest successful checkpoint first (a fix loop continues its earlier work), then the latest successful checkpoint of each section in `needs`.
+- Every chair keeps a bare cache per project (`<work root>/.cm-cache/<project>-<hash>.git`, never garbage collected) and makes a fresh worktree per attempt that borrows the cache's objects through `alternates`. It checks out the first input (else the base, else nothing) and merges the rest with `--allow-unrelated-histories`. A conflict fails the part as `merge_conflict`, which is not retried.
+- After the run the chair commits everything, diffs from where the part started, and pushes to `refs/cm/perf/<perf_id>/parts/<part_id>/<lease_epoch>`. Every lease gets its own ref and the relay refuses to move an existing one, so a chair that lost its lease can never overwrite the winner's result, and an input a downstream part already fetched never moves. The checkpoint and base SHAs go back with the result.
+- The worktree's git dir lives outside the directory the agent works in (`<work root>/.cm-git/`), so nothing an agent writes can become git config the chair later runs. Git runs with hooks, fsmonitor and textconv off and no global or system config; only fetch and push carry the token, in `GIT_CONFIG_*` environment, never on the command line.
+- The server fetches upstreams over https and ssh only, unless `--allow-local-workspaces` lets it read paths on its own disk.
+- The final output section (M4) pushes the last checkpoint to GitHub as a branch and opens the PR. Only that section holds push credentials for GitHub.
 
-Until the relay lands (M3), M2 chairs capture the diff motif locally: before a part runs, the chair commits its scratch workdir into a snapshot repo kept outside it (`<work root>/.cm-snapshots/<perf>.git`, used through `--git-dir` and `--work-tree`, so a repository the section checked out is never touched). After the part it diffs against that baseline, commits, and sends the diff (capped, 1 MiB by default) with its result. The server keeps one diff per attempt.
+With the relay off (`--no-relay`, or no git on the server) chairs fall back to a scratch dir per performance and capture diffs with a snapshot repo kept outside it (`<work root>/.cm-snapshots/<perf>.git`, used through `--git-dir` and `--work-tree`, so a repository the section checked out is never touched).
 
-This means a section can run on a different machine than the previous one, chairs never need GitHub credentials to hand work to each other, and every checkpoint is a git object you can inspect and diff.
+This means a section can run on a different machine than the previous one, and every checkpoint is a git object you can fetch and diff.
 
 ### 7.5 Engine interface
 
@@ -684,7 +687,7 @@ Shipped artifacts: GitHub releases (static pure-Go binaries for every platform),
 ## 23. Open questions
 
 1. ~~ACP Go SDK status at M2: use it or write a thin client?~~ Resolved in M2: `github.com/coder/acp-go-sdk` (Apache-2.0). Its model selection is a session config option, which `claude-code-acp` doesn't offer yet, so claude-code also gets `ANTHROPIC_MODEL`.
-2. Git relay: embed a smart HTTP server (`go-git` server side) or shell out to `git http-backend`?
+2. ~~Git relay: embed a smart HTTP server (`go-git` server side) or shell out to `git http-backend`?~~ Resolved in M3: `git http-backend` behind Go's CGI handler.
 3. Discord identity linking flow for two-way chatops.
 4. Default chair capacity per instrument (agent CLIs are memory heavy; probe RAM?).
 5. Whether `cm dev` should auto-detect installed agent CLIs and generate a starter `score.yaml`.

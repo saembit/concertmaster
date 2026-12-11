@@ -12,6 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 	cmv1 "github.com/saembit/concertmaster/gen/concertmaster/v1"
+	"github.com/saembit/concertmaster/gen/concertmaster/v1/cmv1connect"
 	"github.com/saembit/concertmaster/internal/chair"
 	"github.com/saembit/concertmaster/internal/client"
 	"github.com/saembit/concertmaster/internal/engine"
@@ -35,16 +36,26 @@ type runningServer struct {
 // startServer serves the database at dbPath on addr ("127.0.0.1:0" picks a port)
 func startServer(t *testing.T, dbPath, addr string, leaseTTL time.Duration) runningServer {
 	t.Helper()
+	return startServerWith(t, dbPath, addr, leaseTTL, nil)
+}
+
+// startServerWith lets a test adjust the server options, to add a relay for example
+func startServerWith(t *testing.T, dbPath, addr string, leaseTTL time.Duration, adjust func(*server.Options)) runningServer {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	db, err := sqlite.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	eng := engine.New(engine.Options{Store: db, Logger: quiet, LeaseTTL: leaseTTL})
-	srv, err := server.New(server.Options{
+	opts := server.Options{
 		Engine: eng, Logger: quiet, Tokens: server.Tokens{Operator: operatorToken, Chair: chairToken},
 		ReapInterval: 100 * time.Millisecond, SweepInterval: 200 * time.Millisecond,
-	})
+	}
+	if adjust != nil {
+		adjust(&opts)
+	}
+	srv, err := server.New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,18 +82,42 @@ func startServer(t *testing.T, dbPath, addr string, leaseTTL time.Duration) runn
 // startChair runs a chair against addr and returns a function that stops it
 func startChair(t *testing.T, addr, id string, extra ...instrument.Instrument) context.CancelFunc {
 	t.Helper()
+	return startChairWith(t, addr, chairSpec{id: id, extra: extra})
+}
+
+// chairSpec describes a test chair beyond its id
+type chairSpec struct {
+	id     string
+	labels []string
+	extra  []instrument.Instrument
+	// wrap swaps the chair's server client, to cut it off from the network for example
+	wrap func(cmv1connect.ChairServiceClient) cmv1connect.ChairServiceClient
+	// isRelay points the chair at the server's git relay
+	isRelay bool
+}
+
+func startChairWith(t *testing.T, addr string, spec chairSpec) context.CancelFunc {
+	t.Helper()
 	clients, err := client.New(client.Config{ServerURL: "http://" + addr, Token: chairToken})
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{}}, extra...)...)
+	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{}}, spec.extra...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch, err := chair.New(chair.Options{
-		ID: id, Client: clients.Chairs, Instruments: registry, Slots: 2, CaptureDiffs: true,
+	chairClient := clients.Chairs
+	if spec.wrap != nil {
+		chairClient = spec.wrap(chairClient)
+	}
+	opts := chair.Options{
+		ID: spec.id, Client: chairClient, Instruments: registry, Slots: 2, CaptureDiffs: true, Labels: spec.labels,
 		WorkRoot: t.TempDir(), PollInterval: 50 * time.Millisecond, Logger: quiet,
-	})
+	}
+	if spec.isRelay {
+		opts.RelayURL, opts.RelayToken = clients.BaseURL, chairToken
+	}
+	ch, err := chair.New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}

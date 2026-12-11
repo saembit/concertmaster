@@ -34,8 +34,10 @@ Now the long term goal is plugging in agents like Claude Code, Codex, OpenCode a
 - **Permissions per section**: `read_only`, `edit` or `full`, enforced on ACP permission requests and mapped to each CLI's own modes
 - **Diffs and spend**: every part records the diff it left behind and the tokens and dollars it used; `cm diff` and `cm get` show them
 - **Quota aware**: a rate limited agent waits (the provider's hint, else 5m, 15m, 60m) without using up its attempts
+- **Work moves between machines**: give a score `workspace: { repo: ..., ref: main }` and every part gets a fresh checkout; its result goes back to the server's git relay as a commit, so the next section can run on any chair
+- **Merges for fan in**: a section that needs two others starts from both of their results merged; a real conflict fails it once instead of retrying the same merge
 - **Safe by default**: the server refuses to listen beyond loopback without tokens, and chair and operator tokens are separate audiences
-<!--TODO: sandbox, quota failover between agents, analytics dashboards, web UI, TUI, Discord-->
+<!--TODO: sandbox, quota failover between agents, PR output, analytics dashboards, web UI, TUI, Discord-->
 
 ## ⚙️ Installation
 
@@ -110,19 +112,30 @@ A chair offers `claude-code` when it finds `claude-agent-acp` or `claude-code-ac
 ```sh
 # On the server
 export CM_OPERATOR_TOKEN=$(openssl rand -hex 32) CM_CHAIR_TOKEN=$(openssl rand -hex 32)
-cm server --listen 0.0.0.0:7600 --db /var/lib/cm/cm.db
+cm server --listen 0.0.0.0:7600 --db /var/lib/cm/cm.db --tls-cert cert.pem --tls-key key.pem
 
 # On every worker
-cm chair --server http://server:7600 --chair-token "$CM_CHAIR_TOKEN" --labels docker --slots 4
+cm chair --server https://server:7600 --chair-token "$CM_CHAIR_TOKEN" --labels docker --slots 4
 
 # From your laptop
-export CM_SERVER=http://server:7600 CM_TOKEN="$CM_OPERATOR_TOKEN"
+export CM_SERVER=https://server:7600 CM_TOKEN="$CM_OPERATOR_TOKEN"
 cm perform --wait score.yaml
+cm chairs
 ```
+
+A private certificate works too: pass it to chairs and the CLI with `--ca-cert cert.pem` (or `CM_CA_CERT`).
 
 Every flag can live in a YAML file instead, keyed by flag name: `~/.config/cm/server.yaml`, `~/.config/cm/chair.yaml`, or `--config path`. Flags and `CM_` variables win over the file.
 
-TLS isn't built in yet, so for now run it over Tailscale or WireGuard, or put it behind a reverse proxy that terminates TLS.
+Without `--tls-cert` the server speaks plain HTTP, which is fine on loopback, Tailscale or WireGuard; it warns when you serve plain HTTP off loopback.
+
+The server keeps a git relay next to its database (`--relay-dir`, or `--no-relay` to turn it off). It fetches each score's `workspace` repo with its own git credentials, so chairs never need GitHub access; chairs fetch and push over the same port with their chair token. You can look at any part's result with plain git:
+
+```sh
+git fetch https://x:$CM_TOKEN@server:7600/git/default.git refs/cm/perf/<performance-id>/parts/<part-id>/<lease-epoch>
+```
+
+With no `workspace`, a performance starts from an empty repository; with the relay off, sections fall back to sharing a scratch directory on one chair.
 
 ### Commands
 
@@ -134,6 +147,7 @@ TLS isn't built in yet, so for now run it over Tailscale or WireGuard, or put it
 | `cm perform <score>` | Start a performance (`--wait`, `-p name=value`, `--key`, `--priority`, `--project`) |
 | `cm ps` / `cm get <id>` / `cm cancel <id>` | Inspect and stop performances |
 | `cm diff <part-id>` | The diff a part left in its workdir |
+| `cm chairs` | Chairs the server has seen, their labels and how many parts they hold |
 | `cm score validate <score>` | Check a score offline |
 | `cm version` | Build info |
 

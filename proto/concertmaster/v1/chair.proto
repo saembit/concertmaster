@@ -39,6 +39,26 @@ message Assignment {
   // Permission policy for agent tools: read_only, edit or full
   string permissions = 12;
   int32 attempt = 13;
+  // Set when the server runs a git relay; the part works in a fresh checkout instead of a scratch dir
+  Workspace workspace = 14;
+}
+
+// Where a part's code comes from and where it goes, all on the server's git relay
+message Workspace {
+  // Path of the relay repo on the server, like /git/default.git
+  string repo_path = 1;
+  // Ref holding the upstream code for root sections; empty means start from an empty repo
+  string base_ref = 2;
+  // Checkpoints to start from: the first is checked out, the rest are merged in
+  repeated WorkspaceInput inputs = 3;
+  // Ref to push the part's result to
+  string push_ref = 4;
+}
+
+message WorkspaceInput {
+  string section = 1;
+  string ref = 2;
+  string sha = 3;
 }
 
 message LeaseResponse {
@@ -84,6 +104,11 @@ message CompleteRequest {
   bool has_diff = 11;
   // Rate limited runs: how long the instrument says to wait
   int64 retry_after_seconds = 12;
+  // Commit the part left on the relay, and the commit it started from
+  string checkpoint = 13;
+  string base_sha = 14;
+  // Chair side failure class, like merge_conflict or workspace
+  string failure_class = 15;
 }
 
 message CompleteResponse {}

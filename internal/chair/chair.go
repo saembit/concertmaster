@@ -41,12 +41,17 @@ type Options struct {
 	CaptureDiffs bool
 	MaxDiffBytes int
 	Logger       *slog.Logger
+	// RelayURL, RelayToken and CACert let the chair fetch and push workspaces on the server's git relay
+	RelayURL   string
+	RelayToken string
+	CACert     string
 }
 
 // Chair runs parts on this machine
 type Chair struct {
 	opts    Options
 	snap    *snapshotter
+	ws      *workspaces
 	mu      sync.Mutex
 	running int
 	wg      sync.WaitGroup
@@ -85,6 +90,26 @@ func New(opts Options) (*Chair, error) {
 			opts.Logger.Warn("diff capture off", "err", err)
 		}
 		c.snap = snap
+	}
+	if opts.CACert != "" {
+		// Git runs from cache and worktree dirs, so a relative path would point somewhere else
+		abs, err := filepath.Abs(opts.CACert)
+		if err != nil {
+			return nil, fmt.Errorf("chair: CA certificate path: %w", err)
+		}
+		opts.CACert = abs
+	}
+	if opts.RelayURL != "" {
+		ws, err := newWorkspaces(opts.WorkRoot, opts.RelayURL, opts.RelayToken, opts.CACert, opts.ID, opts.MaxDiffBytes)
+		if err != nil {
+			opts.Logger.Warn("workspaces off, parts with one will fail", "err", err)
+		}
+		c.ws = ws
+		if ws != nil {
+			if err := ws.sweep(); err != nil {
+				opts.Logger.Warn("could not clear old worktrees", "err", err)
+			}
+		}
 	}
 	return c, nil
 }

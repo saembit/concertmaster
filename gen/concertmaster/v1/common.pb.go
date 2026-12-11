@@ -170,8 +170,10 @@ type Part struct {
 	// Usage summed over every attempt of this part
 	Usage *Usage `protobuf:"bytes,17,opt,name=usage,proto3" json:"usage,omitempty"`
 	// Set when the part captured a diff of its workdir; read it with PerformanceService.GetDiff
-	HasDiff       bool                   `protobuf:"varint,18,opt,name=has_diff,json=hasDiff,proto3" json:"has_diff,omitempty"`
-	NotBefore     *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
+	HasDiff   bool                   `protobuf:"varint,18,opt,name=has_diff,json=hasDiff,proto3" json:"has_diff,omitempty"`
+	NotBefore *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
+	// Commit this part left on the relay, when it ran in a workspace
+	Checkpoint    string `protobuf:"bytes,20,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -339,6 +341,13 @@ func (x *Part) GetNotBefore() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Part) GetCheckpoint() string {
+	if x != nil {
+		return x.Checkpoint
+	}
+	return ""
+}
+
 // Tokens and cost one instrument run spent
 type Usage struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
@@ -440,7 +449,10 @@ type Performance struct {
 	EndedAt   *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`
 	Params    map[string]string      `protobuf:"bytes,12,rep,name=params,proto3" json:"params,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Usage summed over every part
-	Usage         *Usage `protobuf:"bytes,13,opt,name=usage,proto3" json:"usage,omitempty"`
+	Usage *Usage `protobuf:"bytes,13,opt,name=usage,proto3" json:"usage,omitempty"`
+	// Upstream repo and ref the workspace started from, empty for an empty workspace
+	WorkspaceRepo string `protobuf:"bytes,14,opt,name=workspace_repo,json=workspaceRepo,proto3" json:"workspace_repo,omitempty"`
+	WorkspaceRef  string `protobuf:"bytes,15,opt,name=workspace_ref,json=workspaceRef,proto3" json:"workspace_ref,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -566,11 +578,25 @@ func (x *Performance) GetUsage() *Usage {
 	return nil
 }
 
+func (x *Performance) GetWorkspaceRepo() string {
+	if x != nil {
+		return x.WorkspaceRepo
+	}
+	return ""
+}
+
+func (x *Performance) GetWorkspaceRef() string {
+	if x != nil {
+		return x.WorkspaceRef
+	}
+	return ""
+}
+
 var File_concertmaster_v1_common_proto protoreflect.FileDescriptor
 
 const file_concertmaster_v1_common_proto_rawDesc = "" +
 	"\n" +
-	"\x1dconcertmaster/v1/common.proto\x12\x10concertmaster.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xdf\x05\n" +
+	"\x1dconcertmaster/v1/common.proto\x12\x10concertmaster.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xff\x05\n" +
 	"\x04Part\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12%\n" +
 	"\x0eperformance_id\x18\x02 \x01(\tR\rperformanceId\x12\x18\n" +
@@ -598,7 +624,10 @@ const file_concertmaster_v1_common_proto_rawDesc = "" +
 	"\x05usage\x18\x11 \x01(\v2\x17.concertmaster.v1.UsageR\x05usage\x12\x19\n" +
 	"\bhas_diff\x18\x12 \x01(\bR\ahasDiff\x129\n" +
 	"\n" +
-	"not_before\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\tnotBefore\"\xd4\x01\n" +
+	"not_before\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\tnotBefore\x12\x1e\n" +
+	"\n" +
+	"checkpoint\x18\x14 \x01(\tR\n" +
+	"checkpoint\"\xd4\x01\n" +
 	"\x05Usage\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x1b\n" +
 	"\ttokens_in\x18\x02 \x01(\x03R\btokensIn\x12\x1d\n" +
@@ -607,7 +636,7 @@ const file_concertmaster_v1_common_proto_rawDesc = "" +
 	"\x11tokens_cache_read\x18\x04 \x01(\x03R\x0ftokensCacheRead\x12,\n" +
 	"\x12tokens_cache_write\x18\x05 \x01(\x03R\x10tokensCacheWrite\x12\x1f\n" +
 	"\vcost_micros\x18\x06 \x01(\x03R\n" +
-	"costMicros\"\xee\x04\n" +
+	"costMicros\"\xba\x05\n" +
 	"\vPerformance\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x1d\n" +
@@ -626,7 +655,9 @@ const file_concertmaster_v1_common_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x125\n" +
 	"\bended_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\aendedAt\x12A\n" +
 	"\x06params\x18\f \x03(\v2).concertmaster.v1.Performance.ParamsEntryR\x06params\x12-\n" +
-	"\x05usage\x18\r \x01(\v2\x17.concertmaster.v1.UsageR\x05usage\x1a9\n" +
+	"\x05usage\x18\r \x01(\v2\x17.concertmaster.v1.UsageR\x05usage\x12%\n" +
+	"\x0eworkspace_repo\x18\x0e \x01(\tR\rworkspaceRepo\x12#\n" +
+	"\rworkspace_ref\x18\x0f \x01(\tR\fworkspaceRef\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01*\xef\x01\n" +

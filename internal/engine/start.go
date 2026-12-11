@@ -24,6 +24,15 @@ type StartRequest struct {
 	Actor          string
 	// Params fill {{ .Params.name }} in section prompts
 	Params map[string]string
+	// ID is used for the new performance when set, so a workspace can be fetched under it first
+	ID string
+	// BaseSHA is the relay commit the score's workspace resolved to
+	BaseSHA string
+}
+
+// NewPerformanceID returns an id for StartRequest.ID
+func NewPerformanceID() string {
+	return ids.New(ids.PerformancePrefix)
 }
 
 // Start validates the score, pins it, creates the performance and enqueues its root sections.
@@ -38,6 +47,9 @@ func (e *Engine) Start(ctx context.Context, req StartRequest) (store.Performance
 	}
 	if req.Project == "" {
 		req.Project = "default"
+	}
+	if plan.Score.Workspace != nil && req.BaseSHA == "" {
+		return store.Performance{}, ErrNoWorkspace
 	}
 	if req.CueKind == "" {
 		req.CueKind = "manual"
@@ -77,10 +89,17 @@ func (e *Engine) createPerformance(ctx context.Context, tx store.Tx, plan score.
 	if err := tx.PutScore(ctx, plan.Hash, plan.Score.Name, string(req.ScoreYAML), now); err != nil {
 		return store.Performance{}, err
 	}
+	id := req.ID
+	if id == "" {
+		id = NewPerformanceID()
+	}
 	perf := store.Performance{
-		ID: ids.New(ids.PerformancePrefix), Project: req.Project, ScoreName: plan.Score.Name,
+		ID: id, Project: req.Project, BaseSHA: req.BaseSHA, ScoreName: plan.Score.Name,
 		ScoreHash: plan.Hash, State: store.PerformancePending, Priority: req.Priority,
 		CueKind: req.CueKind, IdempotencyKey: req.IdempotencyKey, Params: req.Params, CreatedAt: now,
+	}
+	if ws := plan.Score.Workspace; ws != nil {
+		perf.WorkspaceRepo, perf.WorkspaceRef = ws.Repo, ws.Ref
 	}
 	if err := tx.InsertPerformance(ctx, perf); err != nil {
 		return store.Performance{}, err

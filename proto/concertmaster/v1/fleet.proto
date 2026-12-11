@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package concertmaster.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1";
+
+// Operator facing view of the chairs serving this control plane
+service FleetService {
+  rpc ListChairs(ListChairsRequest) returns (ListChairsResponse);
+}
+
+message ListChairsRequest {}
+
+message ChairInfo {
+  string id = 1;
+  repeated string labels = 2;
+  repeated string instruments = 3;
+  google.protobuf.Timestamp last_seen_at = 4;
+  // Parts the chair holds right now
+  int32 running = 5;
+}
+
+message ListChairsResponse {
+  repeated ChairInfo chairs = 1;
+}

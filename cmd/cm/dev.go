@@ -1,8 +1,6 @@
 package main
 
 import (
-	"fmt"
-
 	"github.com/saembit/concertmaster/internal/client"
 	"github.com/saembit/concertmaster/internal/logging"
 	"github.com/spf13/cobra"
@@ -30,7 +28,15 @@ func newDevCommand(g *globalFlags) *cobra.Command {
 				return err
 			}
 			defer closeDB()
-			clients, err := client.New(client.Config{ServerURL: "http://" + ln.Addr().String(), Token: s.chairToken})
+			// A dev server with its own certificate is trusted by its chair through that certificate
+			caCert := g.caCert
+			if s.tlsCert != "" && caCert == "" {
+				caCert = s.tlsCert
+			}
+			g.caCert = caCert
+			c.chairToken = s.chairToken
+			url := s.scheme() + "://" + ln.Addr().String()
+			clients, err := client.New(client.Config{ServerURL: url, Token: s.chairToken, CACert: caCert})
 			if err != nil {
 				return err
 			}
@@ -38,7 +44,7 @@ func newDevCommand(g *globalFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			log.Info("dev mode", "server", fmt.Sprintf("http://%s", ln.Addr()), "db", s.dbPath, "chair", c.id)
+			log.Info("dev mode", "server", url, "db", s.dbPath, "chair", c.id)
 			group, ctx := errgroup.WithContext(cmd.Context())
 			group.Go(func() error { return srv.Serve(ctx, ln) })
 			group.Go(func() error { return ch.Run(ctx) })

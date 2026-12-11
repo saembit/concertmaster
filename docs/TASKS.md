@@ -119,7 +119,54 @@ Done when: `cm dev` runs a server plus a local chair, `cm perform examples/score
 - Known gap: usage from a run whose lease was lost is dropped with its result; recording it needs an unfenced usage report (M4 analytics)
 - Coverage across packages: 84% (`make cover`)
 
+## M3: Distributed
+
+### Relay and workspaces
+- [x] M3.1 `internal/relay`: bare repo per project behind `git http-backend`, mounted at `/git/`; a pre-receive hook only lets `refs/cm/perf/` move, deletes are refused
+- [x] M3.2 Relay auth: chair token fetches and pushes, operator token only fetches; Basic (token as password) or Bearer
+- [x] M3.3 Score `workspace: { repo, ref }`, validated so neither can read as a git option; `ext::` and `fd::` refused
+- [x] M3.4 The server fetches the workspace into `refs/cm/perf/<perf>/base` before the performance exists, with its own credentials
+- [x] M3.5 Inputs at lease: the section's own last success first (so fix loops keep their work), then each need's latest success
+- [x] M3.6 Chair workspaces: per project bare cache (`gc.auto=0`), a fresh worktree per attempt borrowing its objects, checkout, merge the rest with `--allow-unrelated-histories`
+- [x] M3.7 After the run: commit everything, diff from where the part started, push to `refs/cm/perf/<perf>/parts/<part>/<lease epoch>`, report checkpoint and base
+- [x] M3.8 `merge_conflict` fails without a retry and names the files; a workspace failure (git missing, relay down) is retried
+- [x] M3.9 Git runs with hooks off, no prompts, no global or system config, fsmonitor and textconv off; only fetch and push get the token, through `GIT_CONFIG_*` env, never argv
+
+### Server and CLI
+- [x] M3.10 TLS: `--tls-cert`/`--tls-key` with HTTP/2 over ALPN; a warning for plain HTTP off loopback
+- [x] M3.11 `--ca-cert` for a private certificate, used by the CLI, chairs and their git
+- [x] M3.12 `FleetService.ListChairs` and `cm chairs`
+- [x] M3.13 Migration 0003: workspace and base on performances, checkpoint and base on parts, an index on chair and state
+
+### Tests
+- [x] M3.14 Relay: fetch base, push and fetch over HTTP, push guard, bad projects and upstreams
+- [x] M3.15 Engine: inputs across a diamond and a loop back, merge conflict not retried, workspace scores need a base
+- [x] M3.16 End to end: two chairs with different labels hand a workspace over through the relay; the second part's diff holds only its own change
+- [x] M3.17 End to end: a chair cut off mid part loses it to another chair, and its late result is fenced off
+- [x] M3.18 End to end: a fan in with conflicting inputs fails once
+
+## Notes from M3
+
+- Git relay: shell out to `git http-backend` (closes architecture open question 2); it is what git itself ships, it does the protocol v2 and pack negotiation, and Go's CGI handler only hands it a minimal environment
+- Review fixes:
+  - **Token theft through the worktree.** The worktree's git dir lived inside the agent's directory, so an agent could plant `core.fsmonitor` or a filter driver and catch the token when the chair ran `git add`. The git dir now sits outside (`<work root>/.cm-git/`), global config is ignored, and only fetch and push carry the token.
+  - **Stale pushes.** A chair that lost its lease could force push over the winner's checkpoint. Refs are now per lease epoch and the relay refuses to move an existing ref.
+  - **Upstream reach.** Workspaces fetch over https and ssh only; paths and `file://` need `--allow-local-workspaces`, so a score cannot read other repos on the server's disk.
+  - **Half made relay repos.** Setup is reapplied once per project per process under a lock, which also upgrades repos made by an older server.
+  - **Perform timeout.** Perform gets a 12 minute client timeout, since it fetches the workspace before answering.
+  - **Leftover worktrees.** A chair clears old worktrees when it starts.
+  - **Workspace failures.** Relay down or git missing uses the infra budget, not the section's attempts.
+  - **Project names.** Checked only where the relay needs them, so names that worked before still work with the relay off.
+  - **CA path.** A relative `--ca-cert` is made absolute, since git runs from other directories (found by a TLS smoke run of the real binary).
+- Known gaps:
+  - Nothing is pruned yet: relay refs per performance, the chair's cache and its refs. Retention and gc are M4 work.
+  - A chair token can push to any project's `refs/cm/perf/`; tokens scoped to one lease come with per part credentials in v1.
+  - Perform fetches before checking the idempotency key, so a retried Perform can leave an orphan base ref.
+  - An agent with `full` permissions runs as the chair's user and can still read the chair's config file; the sandbox (M4) is what closes that.
+  - With the relay on, every part runs in a workspace, so a chair without git fails parts (as an infra failure) even for scores with no `workspace`.
+- Coverage across packages: 84% (`make cover`)
+
 ## Deferred from M0/M1 on purpose
 - `sqlc`: hand-written SQL behind `Store` until the query count justifies it (it also needs cgo for its parser)
-- TLS, mTLS, enrollment tokens: M3 and v1
-- Git workspace transport: M3
+- mTLS and enrollment tokens: v1
+- A real `cm chair` process killed with SIGKILL in a test: the cut off chair test covers the same path in process

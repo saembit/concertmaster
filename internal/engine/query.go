@@ -51,3 +51,14 @@ func (e *Engine) GetDiff(ctx context.Context, partID string, attempt int) (store
 	})
 	return diff, err
 }
+
+// ListChairs returns the chairs the server has seen, with how many parts each holds
+func (e *Engine) ListChairs(ctx context.Context) ([]store.Chair, error) {
+	var chairs []store.Chair
+	err := e.store.WithTx(ctx, func(tx store.Tx) error {
+		var err error
+		chairs, err = tx.ListChairs(ctx)
+		return err
+	})
+	return chairs, err
+}

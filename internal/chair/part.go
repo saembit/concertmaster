@@ -71,8 +71,9 @@ func (c *Chair) runAssignment(chairCtx context.Context, a *cmv1.Assignment) {
 	go c.heartbeat(runCtx, a, stopRun, isLeaseLost)
 
 	log.Info("part started", "instrument", a.Instrument, "attempt", a.Attempt)
-	result, diff, err := c.execute(runCtx, a, log)
+	out, err := c.execute(runCtx, a, log)
 	stopRun()
+	result := out.result
 	select {
 	case <-isLeaseLost:
 		// Someone else owns the part now; reporting would be refused anyway
@@ -85,13 +86,38 @@ func (c *Chair) runAssignment(chairCtx context.Context, a *cmv1.Assignment) {
 		log.Error("part could not run", "err", err)
 		reason = cmv1.ExitReason_EXIT_REASON_CRASHED
 		result.Output = err.Error()
+		out.failureClass = failureClassOf(err)
+		if out.failureClass != "" {
+			reason = cmv1.ExitReason_EXIT_REASON_FAILED
+		}
 	}
+	out.result = result
 	if chairCtx.Err() != nil && result.Reason == instrument.ReasonCancelled {
 		reason = cmv1.ExitReason_EXIT_REASON_INTERRUPTED
 	}
 	reportCtx, cancelReport := reportContext(chairCtx)
 	defer cancelReport()
-	c.report(reportCtx, a, reason, result, diff, log)
+	c.report(reportCtx, a, reason, out, log)
+}
+
+// outcome is everything a finished part reports
+type outcome struct {
+	result       instrument.Result
+	diff         *diffResult
+	checkpoint   checkpoint
+	failureClass string
+}
+
+// failureClassOf names chair side failures the server treats differently from a crash
+func failureClassOf(err error) string {
+	switch {
+	case errors.Is(err, errMergeConflict):
+		return classMergeConflict
+	case errors.Is(err, errWorkspace):
+		return classWorkspace
+	default:
+		return ""
+	}
 }
 
 // reportContext outlives chair shutdown long enough to deliver a result, but no longer than
@@ -111,36 +137,84 @@ func reportContext(chairCtx context.Context) (context.Context, context.CancelFun
 	}
 }
 
-func (c *Chair) execute(ctx context.Context, a *cmv1.Assignment, log *slog.Logger) (instrument.Result, *diffResult, error) {
+func (c *Chair) execute(ctx context.Context, a *cmv1.Assignment, log *slog.Logger) (outcome, error) {
 	inst, isFound := c.opts.Instruments.Get(a.Instrument)
 	if !isFound {
-		return instrument.Result{}, nil, errors.New("instrument not installed on this chair: " + a.Instrument)
+		return outcome{}, errors.New("instrument not installed on this chair: " + a.Instrument)
+	}
+	if a.Workspace != nil {
+		return c.executeInWorkspace(ctx, inst, a, log)
 	}
 	workdir, err := c.workdirFor(a.PerformanceId)
 	if err != nil {
-		return instrument.Result{}, nil, err
+		return outcome{}, err
 	}
 	baseline, hasBaseline := c.beginSnapshot(ctx, workdir, a.PartId, int(a.Attempt), log)
-	result, err := inst.Run(ctx, instrument.RunRequest{
+	result, err := inst.Run(ctx, runRequest(a, workdir))
+	out := outcome{result: result}
+	if !hasBaseline {
+		return out, err
+	}
+	// Snapshot even after a cancel; what the part changed is useful to see either way
+	diff, diffErr := c.snap.finish(context.WithoutCancel(ctx), workdir, baseline, commitMessage(a))
+	if diffErr != nil {
+		log.Warn("diff capture failed", "err", diffErr)
+		return out, err
+	}
+	if diff.content != "" {
+		// Nothing changed means no diff, which keeps "has diff" meaningful
+		out.diff = &diff
+	}
+	return out, err
+}
+
+// executeInWorkspace runs the part in a fresh checkout of its inputs and pushes the result to the relay
+func (c *Chair) executeInWorkspace(ctx context.Context, inst instrument.Instrument, a *cmv1.Assignment, log *slog.Logger) (outcome, error) {
+	if c.ws == nil {
+		return outcome{}, fmt.Errorf("%w: this chair has no git, so it cannot check out workspaces", errWorkspace)
+	}
+	ws, err := c.ws.prepare(ctx, a.PartId, int(a.LeaseEpoch), a.Workspace)
+	defer c.removeWorkspace(ws, log)
+	if err != nil {
+		if errors.Is(err, errMergeConflict) {
+			return outcome{}, err
+		}
+		return outcome{}, fmt.Errorf("%w: %w", errWorkspace, err)
+	}
+	result, runErr := inst.Run(ctx, runRequest(a, ws.dir))
+	out := outcome{result: result}
+	// Push even after a failure, so the attempt can be looked at on the relay
+	cp, err := c.ws.finish(context.WithoutCancel(ctx), ws, commitMessage(a))
+	if err != nil {
+		if result.Reason == instrument.ReasonOK && runErr == nil {
+			return out, fmt.Errorf("%w: save result: %w", errWorkspace, err)
+		}
+		log.Warn("could not save failed attempt to the relay", "err", err)
+		return out, runErr
+	}
+	out.checkpoint = cp
+	if cp.diff.content != "" {
+		out.diff = &cp.diff
+	}
+	return out, runErr
+}
+
+func (c *Chair) removeWorkspace(ws workspace, log *slog.Logger) {
+	if err := c.ws.remove(ws); err != nil {
+		log.Warn("could not remove worktree", "dir", ws.dir, "err", err)
+	}
+}
+
+func runRequest(a *cmv1.Assignment, workdir string) instrument.RunRequest {
+	return instrument.RunRequest{
 		PartID: a.PartId, Attempt: int(a.Attempt), Workdir: workdir, Run: a.Run, Prompt: a.Prompt,
 		Model: a.Model, Permissions: a.Permissions, Env: a.Env,
 		Timeout: time.Duration(a.TimeoutSeconds) * time.Second,
-	})
-	if !hasBaseline {
-		return result, nil, err
 	}
-	// Snapshot even after a cancel; what the part changed is useful to see either way
-	diff, diffErr := c.snap.finish(context.WithoutCancel(ctx), workdir, baseline,
-		fmt.Sprintf("%s %s attempt %d", a.Section, a.PartId, a.Attempt))
-	if diffErr != nil {
-		log.Warn("diff capture failed", "err", diffErr)
-		return result, nil, err
-	}
-	if diff.content == "" {
-		// Nothing changed; reporting no diff keeps "has diff" meaningful
-		return result, nil, err
-	}
-	return result, &diff, err
+}
+
+func commitMessage(a *cmv1.Assignment) string {
+	return fmt.Sprintf("%s %s attempt %d", a.Section, a.PartId, a.Attempt)
 }
 
 // beginSnapshot returns the part's baseline, and false when diffs are off or git failed

@@ -41,4 +41,6 @@ type Tx interface {
 
 	AppendJournal(ctx context.Context, e JournalEntry) error
 	UpsertChair(ctx context.Context, c Chair) error
+	// ListChairs returns every chair with its held part count, most recently seen first
+	ListChairs(ctx context.Context) ([]Chair, error)
 }

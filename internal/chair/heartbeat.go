@@ -8,7 +8,6 @@ import (
 	"connectrpc.com/connect"
 	cmv1 "github.com/saembit/concertmaster/gen/concertmaster/v1"
 	"github.com/saembit/concertmaster/internal/convert"
-	"github.com/saembit/concertmaster/internal/instrument"
 )
 
 const minHeartbeatInterval = time.Second
@@ -49,7 +48,8 @@ func (c *Chair) heartbeat(ctx context.Context, a *cmv1.Assignment, stopRun conte
 }
 
 // report sends the result, retrying transient failures until ctx ends; a stale lease ends it quietly
-func (c *Chair) report(ctx context.Context, a *cmv1.Assignment, reason cmv1.ExitReason, result instrument.Result, diff *diffResult, log *slog.Logger) {
+func (c *Chair) report(ctx context.Context, a *cmv1.Assignment, reason cmv1.ExitReason, out outcome, log *slog.Logger) {
+	result, diff := out.result, out.diff
 	u := result.Usage
 	msg := &cmv1.CompleteRequest{
 		ChairId: c.opts.ID, PartId: a.PartId, LeaseEpoch: a.LeaseEpoch, ExitReason: reason,
@@ -59,6 +59,7 @@ func (c *Chair) report(ctx context.Context, a *cmv1.Assignment, reason cmv1.Exit
 			TokensCacheWrite: u.TokensCacheWrite, CostMicros: u.CostMicros,
 		},
 		RetryAfterSeconds: int64(result.RetryAfter / time.Second),
+		Checkpoint:        out.checkpoint.sha, BaseSha: out.checkpoint.baseSHA, FailureClass: out.failureClass,
 	}
 	if diff != nil {
 		msg.HasDiff, msg.Diff, msg.IsDiffTruncated = true, diff.content, diff.isTruncated

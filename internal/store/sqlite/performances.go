@@ -11,7 +11,7 @@ import (
 )
 
 const performanceColumns = `id, project, score_name, score_hash, state, priority, cue_kind,
-	idempotency_key, created_at, started_at, ended_at, params_json`
+	idempotency_key, created_at, started_at, ended_at, params_json, workspace_repo, workspace_ref, base_sha`
 
 func scanPerformance(row interface{ Scan(...any) error }) (store.Performance, error) {
 	var (
@@ -21,7 +21,7 @@ func scanPerformance(row interface{ Scan(...any) error }) (store.Performance, er
 		paramsJSON                string
 	)
 	err := row.Scan(&p.ID, &p.Project, &p.ScoreName, &p.ScoreHash, &p.State, &p.Priority,
-		&p.CueKind, &key, &created, &started, &stopped, &paramsJSON)
+		&p.CueKind, &key, &created, &started, &stopped, &paramsJSON, &p.WorkspaceRepo, &p.WorkspaceRef, &p.BaseSHA)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.Performance{}, store.ErrNotFound
 	}
@@ -42,9 +42,10 @@ func (t *tx) InsertPerformance(ctx context.Context, p store.Performance) error {
 		return err
 	}
 	_, err = t.tx.ExecContext(ctx, `INSERT INTO performances (`+performanceColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, p.Project, p.ScoreName, p.ScoreHash, p.State, p.Priority, p.CueKind,
-		nullString(p.IdempotencyKey), toMillis(p.CreatedAt), toMillis(p.StartedAt), toMillis(p.EndedAt), paramsJSON)
+		nullString(p.IdempotencyKey), toMillis(p.CreatedAt), toMillis(p.StartedAt), toMillis(p.EndedAt), paramsJSON,
+		p.WorkspaceRepo, p.WorkspaceRef, p.BaseSHA)
 	if err != nil {
 		return fmt.Errorf("insert performance %s: %w", p.ID, err)
 	}

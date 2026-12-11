@@ -2,6 +2,11 @@
 # with the test output appended to its prompt. Run it with:
 #   cm perform examples/scores/fix-issue.yaml -p task="add a /healthz endpoint" --wait
 name: fix-issue
+# The server fetches this into its git relay; each section checks out the previous one's result,
+# so code and test can run on different chairs. Point it at your own repo
+workspace:
+  repo: https://github.com/you/your-repo.git
+  ref: main
 sections:
   - name: code
     instrument: claude-code

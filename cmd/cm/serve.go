@@ -12,6 +12,7 @@ import (
 
 	"github.com/saembit/concertmaster/internal/engine"
 	"github.com/saembit/concertmaster/internal/logging"
+	"github.com/saembit/concertmaster/internal/relay"
 	"github.com/saembit/concertmaster/internal/server"
 	"github.com/saembit/concertmaster/internal/store/sqlite"
 	"github.com/spf13/cobra"
@@ -24,6 +25,11 @@ type serverFlags struct {
 	chairToken    string
 	leaseTTL      time.Duration
 	configPath    string
+	relayDir      string
+	isNoRelay     bool
+	isLocalRepos  bool
+	tlsCert       string
+	tlsKey        string
 }
 
 func addServerFlags(cmd *cobra.Command, s *serverFlags) {
@@ -33,6 +39,37 @@ func addServerFlags(cmd *cobra.Command, s *serverFlags) {
 	flags.StringVar(&s.operatorToken, "operator-token", os.Getenv("CM_OPERATOR_TOKEN"), "token for operator API calls (CM_OPERATOR_TOKEN)")
 	flags.StringVar(&s.chairToken, "chair-token", os.Getenv("CM_CHAIR_TOKEN"), "token chairs present (CM_CHAIR_TOKEN)")
 	flags.DurationVar(&s.leaseTTL, "lease-ttl", engine.DefaultLeaseTTL, "lease lifetime without a heartbeat")
+	flags.StringVar(&s.relayDir, "relay-dir", os.Getenv("CM_RELAY_DIR"), "git relay directory, next to the database by default (CM_RELAY_DIR)")
+	flags.BoolVar(&s.isNoRelay, "no-relay", false, "run without the git relay; chairs fall back to local scratch dirs")
+	flags.BoolVar(&s.isLocalRepos, "allow-local-workspaces", false, "let scores fetch workspaces from paths on the server, not just https and ssh")
+	flags.StringVar(&s.tlsCert, "tls-cert", os.Getenv("CM_TLS_CERT"), "TLS certificate PEM file (CM_TLS_CERT)")
+	flags.StringVar(&s.tlsKey, "tls-key", os.Getenv("CM_TLS_KEY"), "TLS private key PEM file (CM_TLS_KEY)")
+}
+
+// scheme is the URL scheme the server answers on
+func (s *serverFlags) scheme() string {
+	if s.tlsCert != "" {
+		return "https"
+	}
+	return "http"
+}
+
+// buildRelay opens the git relay, or returns nil when it is turned off or git is missing
+func buildRelay(s *serverFlags, log *slog.Logger) *relay.Relay {
+	if s.isNoRelay {
+		return nil
+	}
+	dir := s.relayDir
+	if dir == "" {
+		dir = filepath.Join(filepath.Dir(s.dbPath), "relay")
+	}
+	r, err := relay.New(dir, relay.Options{AllowLocal: s.isLocalRepos})
+	if err != nil {
+		log.Warn("git relay off; sections share a scratch dir on one chair", "err", err)
+		return nil
+	}
+	log.Info("git relay on", "dir", dir)
+	return r
 }
 
 // serverConfigFile is the default server config, used when it exists
@@ -60,7 +97,7 @@ func newServerCommand(g *globalFlags) *cobra.Command {
 				return err
 			}
 			defer closeDB()
-			log.Info("server listening", "addr", ln.Addr().String(), "db", s.dbPath)
+			log.Info("server listening", "addr", ln.Addr().String(), "scheme", s.scheme(), "db", s.dbPath)
 			return srv.Serve(cmd.Context(), ln)
 		},
 	}
@@ -75,6 +112,9 @@ func buildServer(ctx context.Context, s *serverFlags, log *slog.Logger) (*server
 	if err := checkExposure(s.listen, tokens); err != nil {
 		return nil, nil, nil, err
 	}
+	if (s.tlsCert == "") != (s.tlsKey == "") {
+		return nil, nil, nil, errors.New("--tls-cert and --tls-key go together")
+	}
 	if err := os.MkdirAll(filepath.Dir(s.dbPath), 0o750); err != nil {
 		return nil, nil, nil, fmt.Errorf("create data dir: %w", err)
 	}
@@ -88,7 +128,9 @@ func buildServer(ctx context.Context, s *serverFlags, log *slog.Logger) (*server
 		}
 	}
 	eng := engine.New(engine.Options{Store: db, Logger: log, LeaseTTL: s.leaseTTL})
-	srv, err := server.New(server.Options{Engine: eng, Tokens: tokens, Logger: log})
+	srv, err := server.New(server.Options{
+		Engine: eng, Tokens: tokens, Logger: log, Relay: buildRelay(s, log), TLSCert: s.tlsCert, TLSKey: s.tlsKey,
+	})
 	if err != nil {
 		closeDB()
 		return nil, nil, nil, err
@@ -101,6 +143,9 @@ func buildServer(ctx context.Context, s *serverFlags, log *slog.Logger) (*server
 	if tokens.IsOpen() {
 		log.Warn("running without tokens; only safe on a loopback address", "listen", s.listen)
 	}
+	if s.tlsCert == "" && !isLoopback(s.listen) {
+		log.Warn("serving plain HTTP off loopback; tokens cross the network in the clear unless a VPN or proxy wraps it", "listen", s.listen)
+	}
 	return srv, ln, closeDB, nil
 }
 
@@ -109,12 +154,10 @@ func checkExposure(listen string, tokens server.Tokens) error {
 	if !tokens.IsOpen() {
 		return nil
 	}
-	host, _, err := net.SplitHostPort(listen)
-	if err != nil {
+	if _, _, err := net.SplitHostPort(listen); err != nil {
 		return fmt.Errorf("listen address %q: %w", listen, err)
 	}
-	ip := net.ParseIP(host)
-	if host == "localhost" || (ip != nil && ip.IsLoopback()) {
+	if isLoopback(listen) {
 		return nil
 	}
 	return errors.New("refusing to listen on a non loopback address without both --operator-token and --chair-token")
@@ -126,4 +169,14 @@ func defaultDBPath() string {
 		return "cm.db"
 	}
 	return filepath.Join(dir, ".local", "share", "cm", "cm.db")
+}
+
+// isLoopback reports whether a listen address only takes local connections
+func isLoopback(listen string) bool {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }

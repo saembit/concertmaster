@@ -54,7 +54,7 @@ func newChairCommand(g *globalFlags) *cobra.Command {
 			return err
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			clients, err := client.New(client.Config{ServerURL: g.serverURL, Token: c.chairToken})
+			clients, err := client.New(client.Config{ServerURL: g.serverURL, Token: c.chairToken, CACert: g.caCert})
 			if err != nil {
 				return err
 			}
@@ -95,6 +95,7 @@ func buildChair(g *globalFlags, c *chairFlags, clients client.Clients) (*chair.C
 		ID: c.id, Client: clients.Chairs, Instruments: registry, Labels: c.labels,
 		Slots: c.slots, WorkRoot: c.workRoot, Logger: log, CaptureDiffs: !c.isNoDiffs,
 		MaxDiffBytes: c.maxDiffBytes, LeaseWait: leaseWait,
+		RelayURL: clients.BaseURL, RelayToken: c.chairToken, CACert: g.caCert,
 	})
 }
 

@@ -19,6 +19,8 @@ var (
 	ErrNotFound   = errors.New("engine: not found")
 	ErrStaleLease = errors.New("engine: stale lease")
 	ErrTerminal   = errors.New("engine: performance already finished")
+	// ErrNoWorkspace means a score asks for a workspace but no relay fetched one
+	ErrNoWorkspace = errors.New("engine: score has a workspace but the server has no git relay to fetch it")
 )
 
 // Defaults for engine tuning

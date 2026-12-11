@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -11,6 +12,7 @@ import (
 	"github.com/saembit/concertmaster/gen/concertmaster/v1/cmv1connect"
 	"github.com/saembit/concertmaster/internal/convert"
 	"github.com/saembit/concertmaster/internal/engine"
+	"github.com/saembit/concertmaster/internal/relay"
 	"github.com/saembit/concertmaster/internal/scheduler"
 )
 
@@ -27,6 +29,7 @@ type chairHandler struct {
 	log *slog.Logger
 	// stopping closes when the server begins shutting down, which ends every long poll at once
 	stopping <-chan struct{}
+	relay    *relay.Relay
 }
 
 var _ cmv1connect.ChairServiceHandler = (*chairHandler)(nil)
@@ -50,6 +53,7 @@ func (h *chairHandler) Lease(ctx context.Context, req *connect.Request[cmv1.Leas
 			PartId: p.ID, PerformanceId: p.PerformanceID, Section: p.Section, LeaseEpoch: p.LeaseEpoch,
 			Instrument: p.Instrument, Run: p.Run, Env: p.Env, TimeoutSeconds: p.TimeoutSeconds, LeaseTtlSeconds: ttl,
 			Prompt: l.Prompt, Model: p.Model, Permissions: p.Permissions, Attempt: convert.Int32(p.Attempt),
+			Workspace: h.workspaceFor(l),
 		})
 	}
 	return connect.NewResponse(resp), nil
@@ -79,6 +83,22 @@ func (h *chairHandler) leaseWithWait(ctx context.Context, offer scheduler.ChairO
 	}
 }
 
+// workspaceFor tells the chair where the part's code lives on the relay, or nil without a relay
+func (h *chairHandler) workspaceFor(l engine.Leased) *cmv1.Workspace {
+	if h.relay == nil {
+		return nil
+	}
+	perf := l.Performance
+	ws := &cmv1.Workspace{RepoPath: relay.RepoPath(perf.Project), PushRef: relay.PartRef(perf.ID, l.Part.ID, l.Part.LeaseEpoch)}
+	if perf.BaseSHA != "" {
+		ws.BaseRef = relay.BaseRef(perf.ID)
+	}
+	for _, in := range l.Inputs {
+		ws.Inputs = append(ws.Inputs, &cmv1.WorkspaceInput{Section: in.Section, Ref: relay.PartRef(perf.ID, in.PartID, in.LeaseEpoch), Sha: in.SHA})
+	}
+	return ws
+}
+
 func (h *chairHandler) Heartbeat(ctx context.Context, req *connect.Request[cmv1.HeartbeatRequest]) (*connect.Response[cmv1.HeartbeatResponse], error) {
 	msg := req.Msg
 	isCancel, err := h.eng.Heartbeat(ctx, msg.ChairId, msg.PartId, msg.LeaseEpoch)
@@ -98,11 +118,15 @@ func (h *chairHandler) Complete(ctx context.Context, req *connect.Request[cmv1.C
 	if len(msg.Diff) > maxDiffBytes {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("diff is over the 4 MiB cap"))
 	}
+	if !isSHA(msg.Checkpoint) || !isSHA(msg.BaseSha) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("checkpoint and base_sha must be hex commit ids"))
+	}
 	err := h.eng.CompletePart(ctx, engine.Completion{
 		ChairID: msg.ChairId, PartID: msg.PartId, LeaseEpoch: msg.LeaseEpoch, Reason: reason,
 		ExitCode: int(msg.ExitCode), OutputTail: msg.OutputTail, Duration: time.Duration(max(msg.DurationMs, 0)) * time.Millisecond,
 		Usage: fromUsage(msg.Usage), HasDiff: msg.HasDiff, Diff: msg.Diff, IsDiffTruncated: msg.IsDiffTruncated,
 		RetryAfter: time.Duration(max(msg.RetryAfterSeconds, 0)) * time.Second,
+		Checkpoint: msg.Checkpoint, BaseSHA: msg.BaseSha, FailureClass: msg.FailureClass,
 	})
 	if err != nil {
 		return nil, h.fail("complete", err)
@@ -116,4 +140,20 @@ func (h *chairHandler) fail(op string, err error) error {
 		h.log.Error("chair api failed", "op", op, "err", err)
 	}
 	return mapped
+}
+
+// isSHA accepts an empty value or a 40 or 64 character hex commit id
+func isSHA(s string) bool {
+	if s == "" {
+		return true
+	}
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if !strings.ContainsRune("0123456789abcdef", r) {
+			return false
+		}
+	}
+	return true
 }

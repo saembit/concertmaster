@@ -179,8 +179,10 @@ type Assignment struct {
 	Prompt string `protobuf:"bytes,10,opt,name=prompt,proto3" json:"prompt,omitempty"`
 	Model  string `protobuf:"bytes,11,opt,name=model,proto3" json:"model,omitempty"`
 	// Permission policy for agent tools: read_only, edit or full
-	Permissions   string `protobuf:"bytes,12,opt,name=permissions,proto3" json:"permissions,omitempty"`
-	Attempt       int32  `protobuf:"varint,13,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	Permissions string `protobuf:"bytes,12,opt,name=permissions,proto3" json:"permissions,omitempty"`
+	Attempt     int32  `protobuf:"varint,13,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	// Set when the server runs a git relay; the part works in a fresh checkout instead of a scratch dir
+	Workspace     *Workspace `protobuf:"bytes,14,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -306,6 +308,146 @@ func (x *Assignment) GetAttempt() int32 {
 	return 0
 }
 
+func (x *Assignment) GetWorkspace() *Workspace {
+	if x != nil {
+		return x.Workspace
+	}
+	return nil
+}
+
+// Where a part's code comes from and where it goes, all on the server's git relay
+type Workspace struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Path of the relay repo on the server, like /git/default.git
+	RepoPath string `protobuf:"bytes,1,opt,name=repo_path,json=repoPath,proto3" json:"repo_path,omitempty"`
+	// Ref holding the upstream code for root sections; empty means start from an empty repo
+	BaseRef string `protobuf:"bytes,2,opt,name=base_ref,json=baseRef,proto3" json:"base_ref,omitempty"`
+	// Checkpoints to start from: the first is checked out, the rest are merged in
+	Inputs []*WorkspaceInput `protobuf:"bytes,3,rep,name=inputs,proto3" json:"inputs,omitempty"`
+	// Ref to push the part's result to
+	PushRef       string `protobuf:"bytes,4,opt,name=push_ref,json=pushRef,proto3" json:"push_ref,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Workspace) Reset() {
+	*x = Workspace{}
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Workspace) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Workspace) ProtoMessage() {}
+
+func (x *Workspace) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Workspace.ProtoReflect.Descriptor instead.
+func (*Workspace) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Workspace) GetRepoPath() string {
+	if x != nil {
+		return x.RepoPath
+	}
+	return ""
+}
+
+func (x *Workspace) GetBaseRef() string {
+	if x != nil {
+		return x.BaseRef
+	}
+	return ""
+}
+
+func (x *Workspace) GetInputs() []*WorkspaceInput {
+	if x != nil {
+		return x.Inputs
+	}
+	return nil
+}
+
+func (x *Workspace) GetPushRef() string {
+	if x != nil {
+		return x.PushRef
+	}
+	return ""
+}
+
+type WorkspaceInput struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Section       string                 `protobuf:"bytes,1,opt,name=section,proto3" json:"section,omitempty"`
+	Ref           string                 `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
+	Sha           string                 `protobuf:"bytes,3,opt,name=sha,proto3" json:"sha,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkspaceInput) Reset() {
+	*x = WorkspaceInput{}
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkspaceInput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkspaceInput) ProtoMessage() {}
+
+func (x *WorkspaceInput) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkspaceInput.ProtoReflect.Descriptor instead.
+func (*WorkspaceInput) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *WorkspaceInput) GetSection() string {
+	if x != nil {
+		return x.Section
+	}
+	return ""
+}
+
+func (x *WorkspaceInput) GetRef() string {
+	if x != nil {
+		return x.Ref
+	}
+	return ""
+}
+
+func (x *WorkspaceInput) GetSha() string {
+	if x != nil {
+		return x.Sha
+	}
+	return ""
+}
+
 type LeaseResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Assignments   []*Assignment          `protobuf:"bytes,1,rep,name=assignments,proto3" json:"assignments,omitempty"`
@@ -315,7 +457,7 @@ type LeaseResponse struct {
 
 func (x *LeaseResponse) Reset() {
 	*x = LeaseResponse{}
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[2]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -327,7 +469,7 @@ func (x *LeaseResponse) String() string {
 func (*LeaseResponse) ProtoMessage() {}
 
 func (x *LeaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[2]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -340,7 +482,7 @@ func (x *LeaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeaseResponse.ProtoReflect.Descriptor instead.
 func (*LeaseResponse) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{2}
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *LeaseResponse) GetAssignments() []*Assignment {
@@ -361,7 +503,7 @@ type HeartbeatRequest struct {
 
 func (x *HeartbeatRequest) Reset() {
 	*x = HeartbeatRequest{}
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[3]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -373,7 +515,7 @@ func (x *HeartbeatRequest) String() string {
 func (*HeartbeatRequest) ProtoMessage() {}
 
 func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[3]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -386,7 +528,7 @@ func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatRequest.ProtoReflect.Descriptor instead.
 func (*HeartbeatRequest) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{3}
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *HeartbeatRequest) GetChairId() string {
@@ -421,7 +563,7 @@ type HeartbeatResponse struct {
 
 func (x *HeartbeatResponse) Reset() {
 	*x = HeartbeatResponse{}
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[4]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -433,7 +575,7 @@ func (x *HeartbeatResponse) String() string {
 func (*HeartbeatResponse) ProtoMessage() {}
 
 func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[4]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -446,7 +588,7 @@ func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatResponse.ProtoReflect.Descriptor instead.
 func (*HeartbeatResponse) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{4}
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *HeartbeatResponse) GetIsCancelRequested() bool {
@@ -479,13 +621,18 @@ type CompleteRequest struct {
 	HasDiff         bool   `protobuf:"varint,11,opt,name=has_diff,json=hasDiff,proto3" json:"has_diff,omitempty"`
 	// Rate limited runs: how long the instrument says to wait
 	RetryAfterSeconds int64 `protobuf:"varint,12,opt,name=retry_after_seconds,json=retryAfterSeconds,proto3" json:"retry_after_seconds,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Commit the part left on the relay, and the commit it started from
+	Checkpoint string `protobuf:"bytes,13,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
+	BaseSha    string `protobuf:"bytes,14,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
+	// Chair side failure class, like merge_conflict or workspace
+	FailureClass  string `protobuf:"bytes,15,opt,name=failure_class,json=failureClass,proto3" json:"failure_class,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CompleteRequest) Reset() {
 	*x = CompleteRequest{}
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[5]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -497,7 +644,7 @@ func (x *CompleteRequest) String() string {
 func (*CompleteRequest) ProtoMessage() {}
 
 func (x *CompleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[5]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -510,7 +657,7 @@ func (x *CompleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteRequest.ProtoReflect.Descriptor instead.
 func (*CompleteRequest) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{5}
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CompleteRequest) GetChairId() string {
@@ -597,6 +744,27 @@ func (x *CompleteRequest) GetRetryAfterSeconds() int64 {
 	return 0
 }
 
+func (x *CompleteRequest) GetCheckpoint() string {
+	if x != nil {
+		return x.Checkpoint
+	}
+	return ""
+}
+
+func (x *CompleteRequest) GetBaseSha() string {
+	if x != nil {
+		return x.BaseSha
+	}
+	return ""
+}
+
+func (x *CompleteRequest) GetFailureClass() string {
+	if x != nil {
+		return x.FailureClass
+	}
+	return ""
+}
+
 type CompleteResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -605,7 +773,7 @@ type CompleteResponse struct {
 
 func (x *CompleteResponse) Reset() {
 	*x = CompleteResponse{}
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[6]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -617,7 +785,7 @@ func (x *CompleteResponse) String() string {
 func (*CompleteResponse) ProtoMessage() {}
 
 func (x *CompleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[6]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -630,7 +798,7 @@ func (x *CompleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteResponse.ProtoReflect.Descriptor instead.
 func (*CompleteResponse) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{6}
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{8}
 }
 
 var File_concertmaster_v1_chair_proto protoreflect.FileDescriptor
@@ -644,7 +812,7 @@ const file_concertmaster_v1_chair_proto_rawDesc = "" +
 	"free_slots\x18\x02 \x01(\x05R\tfreeSlots\x12\x16\n" +
 	"\x06labels\x18\x03 \x03(\tR\x06labels\x12 \n" +
 	"\vinstruments\x18\x04 \x03(\tR\vinstruments\x12!\n" +
-	"\fwait_seconds\x18\x05 \x01(\x05R\vwaitSeconds\"\xe9\x03\n" +
+	"\fwait_seconds\x18\x05 \x01(\x05R\vwaitSeconds\"\xa4\x04\n" +
 	"\n" +
 	"Assignment\x12\x17\n" +
 	"\apart_id\x18\x01 \x01(\tR\x06partId\x12%\n" +
@@ -663,10 +831,20 @@ const file_concertmaster_v1_chair_proto_rawDesc = "" +
 	" \x01(\tR\x06prompt\x12\x14\n" +
 	"\x05model\x18\v \x01(\tR\x05model\x12 \n" +
 	"\vpermissions\x18\f \x01(\tR\vpermissions\x12\x18\n" +
-	"\aattempt\x18\r \x01(\x05R\aattempt\x1a6\n" +
+	"\aattempt\x18\r \x01(\x05R\aattempt\x129\n" +
+	"\tworkspace\x18\x0e \x01(\v2\x1b.concertmaster.v1.WorkspaceR\tworkspace\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"O\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x98\x01\n" +
+	"\tWorkspace\x12\x1b\n" +
+	"\trepo_path\x18\x01 \x01(\tR\brepoPath\x12\x19\n" +
+	"\bbase_ref\x18\x02 \x01(\tR\abaseRef\x128\n" +
+	"\x06inputs\x18\x03 \x03(\v2 .concertmaster.v1.WorkspaceInputR\x06inputs\x12\x19\n" +
+	"\bpush_ref\x18\x04 \x01(\tR\apushRef\"N\n" +
+	"\x0eWorkspaceInput\x12\x18\n" +
+	"\asection\x18\x01 \x01(\tR\asection\x12\x10\n" +
+	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x10\n" +
+	"\x03sha\x18\x03 \x01(\tR\x03sha\"O\n" +
 	"\rLeaseResponse\x12>\n" +
 	"\vassignments\x18\x01 \x03(\v2\x1c.concertmaster.v1.AssignmentR\vassignments\"g\n" +
 	"\x10HeartbeatRequest\x12\x19\n" +
@@ -676,7 +854,7 @@ const file_concertmaster_v1_chair_proto_rawDesc = "" +
 	"leaseEpoch\"o\n" +
 	"\x11HeartbeatResponse\x12.\n" +
 	"\x13is_cancel_requested\x18\x01 \x01(\bR\x11isCancelRequested\x12*\n" +
-	"\x11lease_ttl_seconds\x18\x02 \x01(\x03R\x0fleaseTtlSeconds\"\xbe\x03\n" +
+	"\x11lease_ttl_seconds\x18\x02 \x01(\x03R\x0fleaseTtlSeconds\"\x9e\x04\n" +
 	"\x0fCompleteRequest\x12\x19\n" +
 	"\bchair_id\x18\x01 \x01(\tR\achairId\x12\x17\n" +
 	"\apart_id\x18\x02 \x01(\tR\x06partId\x12\x1f\n" +
@@ -694,7 +872,12 @@ const file_concertmaster_v1_chair_proto_rawDesc = "" +
 	"\x11is_diff_truncated\x18\n" +
 	" \x01(\bR\x0fisDiffTruncated\x12\x19\n" +
 	"\bhas_diff\x18\v \x01(\bR\ahasDiff\x12.\n" +
-	"\x13retry_after_seconds\x18\f \x01(\x03R\x11retryAfterSeconds\"\x12\n" +
+	"\x13retry_after_seconds\x18\f \x01(\x03R\x11retryAfterSeconds\x12\x1e\n" +
+	"\n" +
+	"checkpoint\x18\r \x01(\tR\n" +
+	"checkpoint\x12\x19\n" +
+	"\bbase_sha\x18\x0e \x01(\tR\abaseSha\x12#\n" +
+	"\rfailure_class\x18\x0f \x01(\tR\ffailureClass\"\x12\n" +
 	"\x10CompleteResponse*\xdd\x01\n" +
 	"\n" +
 	"ExitReason\x12\x1b\n" +
@@ -724,35 +907,39 @@ func file_concertmaster_v1_chair_proto_rawDescGZIP() []byte {
 }
 
 var file_concertmaster_v1_chair_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_concertmaster_v1_chair_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_concertmaster_v1_chair_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_concertmaster_v1_chair_proto_goTypes = []any{
 	(ExitReason)(0),           // 0: concertmaster.v1.ExitReason
 	(*LeaseRequest)(nil),      // 1: concertmaster.v1.LeaseRequest
 	(*Assignment)(nil),        // 2: concertmaster.v1.Assignment
-	(*LeaseResponse)(nil),     // 3: concertmaster.v1.LeaseResponse
-	(*HeartbeatRequest)(nil),  // 4: concertmaster.v1.HeartbeatRequest
-	(*HeartbeatResponse)(nil), // 5: concertmaster.v1.HeartbeatResponse
-	(*CompleteRequest)(nil),   // 6: concertmaster.v1.CompleteRequest
-	(*CompleteResponse)(nil),  // 7: concertmaster.v1.CompleteResponse
-	nil,                       // 8: concertmaster.v1.Assignment.EnvEntry
-	(*Usage)(nil),             // 9: concertmaster.v1.Usage
+	(*Workspace)(nil),         // 3: concertmaster.v1.Workspace
+	(*WorkspaceInput)(nil),    // 4: concertmaster.v1.WorkspaceInput
+	(*LeaseResponse)(nil),     // 5: concertmaster.v1.LeaseResponse
+	(*HeartbeatRequest)(nil),  // 6: concertmaster.v1.HeartbeatRequest
+	(*HeartbeatResponse)(nil), // 7: concertmaster.v1.HeartbeatResponse
+	(*CompleteRequest)(nil),   // 8: concertmaster.v1.CompleteRequest
+	(*CompleteResponse)(nil),  // 9: concertmaster.v1.CompleteResponse
+	nil,                       // 10: concertmaster.v1.Assignment.EnvEntry
+	(*Usage)(nil),             // 11: concertmaster.v1.Usage
 }
 var file_concertmaster_v1_chair_proto_depIdxs = []int32{
-	8, // 0: concertmaster.v1.Assignment.env:type_name -> concertmaster.v1.Assignment.EnvEntry
-	2, // 1: concertmaster.v1.LeaseResponse.assignments:type_name -> concertmaster.v1.Assignment
-	0, // 2: concertmaster.v1.CompleteRequest.exit_reason:type_name -> concertmaster.v1.ExitReason
-	9, // 3: concertmaster.v1.CompleteRequest.usage:type_name -> concertmaster.v1.Usage
-	1, // 4: concertmaster.v1.ChairService.Lease:input_type -> concertmaster.v1.LeaseRequest
-	4, // 5: concertmaster.v1.ChairService.Heartbeat:input_type -> concertmaster.v1.HeartbeatRequest
-	6, // 6: concertmaster.v1.ChairService.Complete:input_type -> concertmaster.v1.CompleteRequest
-	3, // 7: concertmaster.v1.ChairService.Lease:output_type -> concertmaster.v1.LeaseResponse
-	5, // 8: concertmaster.v1.ChairService.Heartbeat:output_type -> concertmaster.v1.HeartbeatResponse
-	7, // 9: concertmaster.v1.ChairService.Complete:output_type -> concertmaster.v1.CompleteResponse
-	7, // [7:10] is the sub-list for method output_type
-	4, // [4:7] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	10, // 0: concertmaster.v1.Assignment.env:type_name -> concertmaster.v1.Assignment.EnvEntry
+	3,  // 1: concertmaster.v1.Assignment.workspace:type_name -> concertmaster.v1.Workspace
+	4,  // 2: concertmaster.v1.Workspace.inputs:type_name -> concertmaster.v1.WorkspaceInput
+	2,  // 3: concertmaster.v1.LeaseResponse.assignments:type_name -> concertmaster.v1.Assignment
+	0,  // 4: concertmaster.v1.CompleteRequest.exit_reason:type_name -> concertmaster.v1.ExitReason
+	11, // 5: concertmaster.v1.CompleteRequest.usage:type_name -> concertmaster.v1.Usage
+	1,  // 6: concertmaster.v1.ChairService.Lease:input_type -> concertmaster.v1.LeaseRequest
+	6,  // 7: concertmaster.v1.ChairService.Heartbeat:input_type -> concertmaster.v1.HeartbeatRequest
+	8,  // 8: concertmaster.v1.ChairService.Complete:input_type -> concertmaster.v1.CompleteRequest
+	5,  // 9: concertmaster.v1.ChairService.Lease:output_type -> concertmaster.v1.LeaseResponse
+	7,  // 10: concertmaster.v1.ChairService.Heartbeat:output_type -> concertmaster.v1.HeartbeatResponse
+	9,  // 11: concertmaster.v1.ChairService.Complete:output_type -> concertmaster.v1.CompleteResponse
+	9,  // [9:12] is the sub-list for method output_type
+	6,  // [6:9] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_concertmaster_v1_chair_proto_init() }
@@ -767,7 +954,7 @@ func file_concertmaster_v1_chair_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_concertmaster_v1_chair_proto_rawDesc), len(file_concertmaster_v1_chair_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

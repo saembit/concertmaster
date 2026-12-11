@@ -54,7 +54,7 @@ func toPerformance(p store.Performance, parts []store.Part) *cmv1.Performance {
 		Id: p.ID, Project: p.Project, ScoreName: p.ScoreName, ScoreHash: p.ScoreHash,
 		State: performanceStates[p.State], Priority: convert.Int32(p.Priority), CueKind: p.CueKind,
 		CreatedAt: timestamp(p.CreatedAt), StartedAt: timestamp(p.StartedAt), EndedAt: timestamp(p.EndedAt),
-		Params: p.Params,
+		Params: p.Params, WorkspaceRepo: p.WorkspaceRepo, WorkspaceRef: p.WorkspaceRef,
 	}
 	var total store.Usage
 	for _, part := range parts {
@@ -102,7 +102,7 @@ func toPart(p store.Part) *cmv1.Part {
 		ExitCode: convert.Int32(p.ExitCode), FailureClass: p.FailureClass, OutputTail: p.OutputTail,
 		CreatedAt: timestamp(p.CreatedAt), StartedAt: timestamp(p.StartedAt), EndedAt: timestamp(p.EndedAt),
 		InfraFailures: convert.Int32(p.InfraFailures), MaxAttempts: convert.Int32(p.MaxAttempts),
-		Usage: toUsage(p.Usage), HasDiff: p.HasDiff, NotBefore: timestamp(p.NotBefore),
+		Usage: toUsage(p.Usage), HasDiff: p.HasDiff, NotBefore: timestamp(p.NotBefore), Checkpoint: p.Checkpoint,
 	}
 }
 
@@ -114,7 +114,7 @@ func toConnectError(err error) error {
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, engine.ErrNotFound):
 		return connect.NewError(connect.CodeNotFound, err)
-	case errors.Is(err, engine.ErrStaleLease), errors.Is(err, engine.ErrTerminal):
+	case errors.Is(err, engine.ErrStaleLease), errors.Is(err, engine.ErrTerminal), errors.Is(err, engine.ErrNoWorkspace):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, store.ErrConflict):
 		return connect.NewError(connect.CodeAborted, err)

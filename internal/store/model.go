@@ -66,10 +66,14 @@ type Performance struct {
 	CueKind        string
 	IdempotencyKey string
 	// Params fill {{ .Params.name }} in section prompts
-	Params    map[string]string
-	CreatedAt time.Time
-	StartedAt time.Time
-	EndedAt   time.Time
+	Params map[string]string
+	// Workspace upstream and the relay commit it resolved to; all empty for an empty workspace
+	WorkspaceRepo string
+	WorkspaceRef  string
+	BaseSHA       string
+	CreatedAt     time.Time
+	StartedAt     time.Time
+	EndedAt       time.Time
 }
 
 // Usage is what instrument runs spent; on a part it is the sum over every attempt
@@ -160,6 +164,9 @@ type Part struct {
 	RateLimits int
 	HasDiff    bool
 	Usage      Usage
+	// Checkpoint is the relay commit the part left; BaseSHA the one it started from
+	Checkpoint string
+	BaseSHA    string
 	CreatedAt  time.Time
 	StartedAt  time.Time
 	EndedAt    time.Time
@@ -200,6 +207,8 @@ type Chair struct {
 	Labels      []string
 	Instruments []string
 	LastSeenAt  time.Time
+	// Running is how many parts it holds, filled by ListChairs
+	Running int
 }
 
 // ListFilter narrows a performance listing

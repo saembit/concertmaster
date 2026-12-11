@@ -18,6 +18,7 @@ var (
 	namePattern       = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 	instrumentPattern = regexp.MustCompile(`^[a-z][a-z0-9:_-]{0,62}$`)
 	labelPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	refPattern        = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,254}$`)
 	modelPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
 )
 
@@ -71,6 +72,9 @@ func TimeoutOf(sec Section) time.Duration {
 }
 
 func applyDefaults(s *Score) {
+	if s.Workspace != nil && s.Workspace.Ref == "" {
+		s.Workspace.Ref = DefaultWorkspaceRef
+	}
 	for i := range s.Sections {
 		sec := &s.Sections[i]
 		if sec.Timeout == "" {
@@ -93,6 +97,7 @@ func validate(s Score) []string {
 	if !namePattern.MatchString(s.Name) {
 		problems = append(problems, fmt.Sprintf("name %q must match %s", s.Name, namePattern))
 	}
+	problems = append(problems, validateWorkspace(s.Workspace)...)
 	if len(s.Sections) == 0 {
 		return append(problems, "sections: at least one section is required")
 	}
@@ -271,4 +276,25 @@ func findCycle(s Score) string {
 		}
 	}
 	return ""
+}
+
+// validateWorkspace keeps the repo and ref from ever reading as git options
+func validateWorkspace(w *Workspace) []string {
+	if w == nil {
+		return nil
+	}
+	var problems []string
+	repo := strings.TrimSpace(w.Repo)
+	switch {
+	case repo == "":
+		problems = append(problems, "workspace.repo: required when workspace is set")
+	case strings.HasPrefix(repo, "-") || strings.ContainsAny(repo, " \t\n"):
+		problems = append(problems, fmt.Sprintf("workspace.repo %q must be a URL or path without spaces or a leading dash", w.Repo))
+	case strings.HasPrefix(repo, "ext::") || strings.HasPrefix(repo, "fd::"):
+		problems = append(problems, "workspace.repo: ext:: and fd:: transports are not allowed")
+	}
+	if !refPattern.MatchString(w.Ref) || strings.Contains(w.Ref, "..") {
+		problems = append(problems, fmt.Sprintf("workspace.ref %q must be a branch, tag or commit", w.Ref))
+	}
+	return problems
 }

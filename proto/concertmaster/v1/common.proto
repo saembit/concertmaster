@@ -51,6 +51,8 @@ message Part {
   // Set when the part captured a diff of its workdir; read it with PerformanceService.GetDiff
   bool has_diff = 18;
   google.protobuf.Timestamp not_before = 19;
+  // Commit this part left on the relay, when it ran in a workspace
+  string checkpoint = 20;
 }
 
 // Tokens and cost one instrument run spent
@@ -79,4 +81,7 @@ message Performance {
   map<string, string> params = 12;
   // Usage summed over every part
   Usage usage = 13;
+  // Upstream repo and ref the workspace started from, empty for an empty workspace
+  string workspace_repo = 14;
+  string workspace_ref = 15;
 }

@@ -15,7 +15,7 @@ const partColumns = `seq, id, performance_id, section, attempt, infra_failures, 
 	env_json, labels_json, timeout_seconds, priority, trigger, chair_id, lease_epoch, lease_expires_at,
 	cancel_wanted, exit_code, failure_class, output_tail, created_at, started_at, ended_at,
 	prompt, model, permissions, feedback, not_before, has_diff, usage_model, tokens_in, tokens_out,
-	tokens_cache_read, tokens_cache_write, cost_micros, rate_limits`
+	tokens_cache_read, tokens_cache_write, cost_micros, rate_limits, checkpoint, base_sha`
 
 func scanPart(row interface{ Scan(...any) error }) (store.Part, error) {
 	var (
@@ -31,7 +31,7 @@ func scanPart(row interface{ Scan(...any) error }) (store.Part, error) {
 		&created, &started, &ended,
 		&p.Prompt, &p.Model, &p.Permissions, &p.Feedback, &notBefore, &hasDiff, &p.Usage.Model,
 		&p.Usage.TokensIn, &p.Usage.TokensOut, &p.Usage.TokensCacheRead, &p.Usage.TokensCacheWrite,
-		&p.Usage.CostMicros, &p.RateLimits)
+		&p.Usage.CostMicros, &p.RateLimits, &p.Checkpoint, &p.BaseSHA)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.Part{}, store.ErrNotFound
 	}
@@ -119,13 +119,13 @@ func (t *tx) UpdatePart(ctx context.Context, p store.Part, guard store.PartGuard
 		lease_epoch = ?, lease_expires_at = ?, cancel_wanted = ?, exit_code = ?, failure_class = ?,
 		output_tail = ?, started_at = ?, ended_at = ?, feedback = ?, not_before = ?, has_diff = ?,
 		usage_model = ?, tokens_in = ?, tokens_out = ?, tokens_cache_read = ?, tokens_cache_write = ?,
-		cost_micros = ?, rate_limits = ?
+		cost_micros = ?, rate_limits = ?, checkpoint = ?, base_sha = ?
 		WHERE id = ? AND state = ? AND lease_epoch = ?`,
 		p.Attempt, p.InfraFailures, p.State, p.Instrument, p.ChairID, p.LeaseEpoch, toMillis(p.LeaseExpiresAt),
 		boolToInt(p.IsCancelWanted), p.ExitCode, p.FailureClass, p.OutputTail, toMillis(p.StartedAt),
 		toMillis(p.EndedAt), p.Feedback, toMillis(p.NotBefore), boolToInt(p.HasDiff), p.Usage.Model,
 		p.Usage.TokensIn, p.Usage.TokensOut, p.Usage.TokensCacheRead, p.Usage.TokensCacheWrite,
-		p.Usage.CostMicros, p.RateLimits, p.ID, guard.State, guard.LeaseEpoch)
+		p.Usage.CostMicros, p.RateLimits, p.Checkpoint, p.BaseSHA, p.ID, guard.State, guard.LeaseEpoch)
 	if err != nil {
 		return fmt.Errorf("update part %s: %w", p.ID, err)
 	}
