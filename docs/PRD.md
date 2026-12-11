@@ -90,18 +90,19 @@ budget:
   usd_per_performance: 5.00
   tokens_per_day: 20_000_000
 sections:
-  plan:
+  - name: plan
     instrument: claude-code
-    chair: { labels: [any] }
     in: [issue]
     out: { motif: plan }
-  code:
+  - name: code
+    needs: [plan]
     instrument: [codex, claude-code]   # Ordered failover
     chair: { labels: [docker] }
     in: [plan]
     out: { motif: diff }
     guard: { max_attempts: 3, thrash_detection: true }
-  test:
+  - name: test
+    needs: [code]
     instrument: shell
     run: "make test"
     chair: { labels: [sandbox] }
@@ -109,12 +110,14 @@ sections:
     in: [diff]
     out: { motif: test_report }
     on_fail: { goto: code, max_loops: 3 }
-  review:
+  - name: review
+    needs: [test]
     instrument: claude-code
     model_tier: high
     in: [diff, test_report]
     out: { motif: verdict }
-  merge:
+  - name: merge
+    needs: [review]
     fermata: { approve_via: [discord, web] }
     instrument: git
     credentials: [github_push]          # Only this section can push

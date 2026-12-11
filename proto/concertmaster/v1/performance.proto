@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package concertmaster.v1;
+
+import "concertmaster/v1/common.proto";
+
+option go_package = "github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1";
+
+// Operator facing API for starting, reading and stopping performances
+service PerformanceService {
+  rpc Perform(PerformRequest) returns (PerformResponse);
+  rpc Get(GetPerformanceRequest) returns (GetPerformanceResponse);
+  rpc List(ListPerformancesRequest) returns (ListPerformancesResponse);
+  rpc Cancel(CancelPerformanceRequest) returns (CancelPerformanceResponse);
+}
+
+message PerformRequest {
+  string project = 1;
+  string score_yaml = 2;
+  int32 priority = 3;
+  // Same key twice returns the first performance instead of starting another
+  string idempotency_key = 4;
+}
+
+message PerformResponse {
+  Performance performance = 1;
+}
+
+message GetPerformanceRequest {
+  string id = 1;
+}
+
+message GetPerformanceResponse {
+  Performance performance = 1;
+}
+
+message ListPerformancesRequest {
+  int32 limit = 1;
+  string cursor = 2;
+  string project = 3;
+}
+
+message ListPerformancesResponse {
+  repeated Performance performances = 1;
+  string next_cursor = 2;
+}
+
+message CancelPerformanceRequest {
+  string id = 1;
+}
+
+message CancelPerformanceResponse {
+  Performance performance = 1;
+}

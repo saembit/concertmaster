@@ -1,0 +1,243 @@
+package score
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+var (
+	namePattern       = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
+	instrumentPattern = regexp.MustCompile(`^[a-z][a-z0-9:_-]{0,62}$`)
+	labelPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+)
+
+// ValidationError lists every problem found in a score, not just the first
+type ValidationError struct {
+	Problems []string
+}
+
+func (e *ValidationError) Error() string {
+	return "score invalid: " + strings.Join(e.Problems, "; ")
+}
+
+// Parse decodes YAML strictly, applies defaults and validates the result
+func Parse(source []byte) (Score, error) {
+	var s Score
+	decoder := yaml.NewDecoder(bytes.NewReader(source))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&s); err != nil {
+		return Score{}, &ValidationError{Problems: []string{"yaml: " + err.Error()}}
+	}
+	applyDefaults(&s)
+	if problems := validate(s); len(problems) > 0 {
+		return Score{}, &ValidationError{Problems: problems}
+	}
+	return s, nil
+}
+
+// IsValidationError reports whether err came from score validation
+func IsValidationError(err error) bool {
+	var v *ValidationError
+	return errors.As(err, &v)
+}
+
+// Hash returns a stable sha256 of the normalized score, so formatting changes don't change it
+func Hash(s Score) (string, error) {
+	normalized, err := json.Marshal(s)
+	if err != nil {
+		return "", fmt.Errorf("hash score: %w", err)
+	}
+	sum := sha256.Sum256(normalized)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// TimeoutOf returns the section's timeout, which validate already proved parses
+func TimeoutOf(sec Section) time.Duration {
+	d, err := time.ParseDuration(sec.Timeout)
+	if err != nil {
+		return DefaultTimeout
+	}
+	return d
+}
+
+func applyDefaults(s *Score) {
+	for i := range s.Sections {
+		sec := &s.Sections[i]
+		if sec.Timeout == "" {
+			sec.Timeout = DefaultTimeout.String()
+		}
+		if sec.MaxAttempts == 0 {
+			sec.MaxAttempts = DefaultMaxAttempts
+		}
+		if sec.OnFail != nil && sec.OnFail.MaxLoops == 0 {
+			sec.OnFail.MaxLoops = DefaultMaxLoops
+		}
+	}
+}
+
+func validate(s Score) []string {
+	var problems []string
+	if !namePattern.MatchString(s.Name) {
+		problems = append(problems, fmt.Sprintf("name %q must match %s", s.Name, namePattern))
+	}
+	if len(s.Sections) == 0 {
+		return append(problems, "sections: at least one section is required")
+	}
+	if len(s.Sections) > MaxSections {
+		problems = append(problems, fmt.Sprintf("sections: at most %d allowed", MaxSections))
+	}
+	index := map[string]int{}
+	for i, sec := range s.Sections {
+		if _, isDuplicate := index[sec.Name]; isDuplicate {
+			problems = append(problems, fmt.Sprintf("sections[%d].name: duplicate %q", i, sec.Name))
+			continue
+		}
+		index[sec.Name] = i
+	}
+	for i, sec := range s.Sections {
+		problems = append(problems, validateSection(i, sec, index)...)
+	}
+	if len(problems) > 0 {
+		return problems
+	}
+	if cycle := findCycle(s); cycle != "" {
+		return append(problems, "sections: needs form a cycle: "+cycle)
+	}
+	return checkGotoUpstream(s)
+}
+
+// checkGotoUpstream requires on_fail.goto to name the section itself or one it depends on,
+// so the failing section is guaranteed to run again after the target succeeds
+func checkGotoUpstream(s Score) []string {
+	needs := map[string][]string{}
+	for _, sec := range s.Sections {
+		needs[sec.Name] = sec.Needs
+	}
+	var problems []string
+	for i, sec := range s.Sections {
+		if sec.OnFail == nil || sec.OnFail.Goto == sec.Name {
+			continue
+		}
+		if !isUpstream(needs, sec.Name, sec.OnFail.Goto) {
+			problems = append(problems, fmt.Sprintf("sections[%d].on_fail.goto: %q is not upstream of %q; goto must name the section itself or one it needs, directly or indirectly", i, sec.OnFail.Goto, sec.Name))
+		}
+	}
+	return problems
+}
+
+// isUpstream reports whether target is reachable from name by following needs
+func isUpstream(needs map[string][]string, name, target string) bool {
+	seen := map[string]bool{}
+	stack := append([]string(nil), needs[name]...)
+	for len(stack) > 0 {
+		next := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if next == target {
+			return true
+		}
+		if seen[next] {
+			continue
+		}
+		seen[next] = true
+		stack = append(stack, needs[next]...)
+	}
+	return false
+}
+
+func validateSection(i int, sec Section, index map[string]int) []string {
+	var problems []string
+	at := fmt.Sprintf("sections[%d]", i)
+	if !namePattern.MatchString(sec.Name) {
+		problems = append(problems, fmt.Sprintf("%s.name %q must match %s", at, sec.Name, namePattern))
+	}
+	if !instrumentPattern.MatchString(sec.Instrument) {
+		problems = append(problems, fmt.Sprintf("%s.instrument %q must match %s", at, sec.Instrument, instrumentPattern))
+	}
+	if sec.Instrument == "shell" && strings.TrimSpace(sec.Run) == "" {
+		problems = append(problems, at+".run: required for the shell instrument")
+	}
+	if d, err := time.ParseDuration(sec.Timeout); err != nil || d <= 0 {
+		problems = append(problems, fmt.Sprintf("%s.timeout %q must be a positive duration like 10m", at, sec.Timeout))
+	}
+	if sec.MaxAttempts < 1 || sec.MaxAttempts > MaxMaxAttempts {
+		problems = append(problems, fmt.Sprintf("%s.max_attempts must be between 1 and %d", at, MaxMaxAttempts))
+	}
+	for _, label := range sec.Chair.Labels {
+		if !labelPattern.MatchString(label) {
+			problems = append(problems, fmt.Sprintf("%s.chair.labels: %q must match %s", at, label, labelPattern))
+		}
+	}
+	for _, need := range sec.Needs {
+		if _, exists := index[need]; !exists {
+			problems = append(problems, fmt.Sprintf("%s.needs: unknown section %q", at, need))
+		}
+		if need == sec.Name {
+			problems = append(problems, at+".needs: a section cannot need itself")
+		}
+	}
+	return append(problems, validateOnFail(at, sec, index)...)
+}
+
+func validateOnFail(at string, sec Section, index map[string]int) []string {
+	if sec.OnFail == nil {
+		return nil
+	}
+	var problems []string
+	if _, exists := index[sec.OnFail.Goto]; !exists {
+		problems = append(problems, fmt.Sprintf("%s.on_fail.goto: unknown section %q", at, sec.OnFail.Goto))
+	}
+	if sec.OnFail.MaxLoops < 1 || sec.OnFail.MaxLoops > MaxMaxLoops {
+		problems = append(problems, fmt.Sprintf("%s.on_fail.max_loops must be between 1 and %d", at, MaxMaxLoops))
+	}
+	return problems
+}
+
+// findCycle returns a readable cycle path through needs, or "" when the graph is acyclic
+func findCycle(s Score) string {
+	needs := map[string][]string{}
+	for _, sec := range s.Sections {
+		needs[sec.Name] = sec.Needs
+	}
+	const (
+		unvisited = 0
+		visiting  = 1
+		done      = 2
+	)
+	state := map[string]int{}
+	var stack []string
+	var visit func(name string) string
+	visit = func(name string) string {
+		state[name] = visiting
+		stack = append(stack, name)
+		for _, next := range needs[name] {
+			if state[next] == visiting {
+				return strings.Join(append(stack, next), " -> ")
+			}
+			if state[next] == unvisited {
+				if cycle := visit(next); cycle != "" {
+					return cycle
+				}
+			}
+		}
+		stack = stack[:len(stack)-1]
+		state[name] = done
+		return ""
+	}
+	for _, sec := range s.Sections {
+		if state[sec.Name] == unvisited {
+			if cycle := visit(sec.Name); cycle != "" {
+				return cycle
+			}
+		}
+	}
+	return ""
+}

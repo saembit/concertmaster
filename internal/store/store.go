@@ -1,0 +1,39 @@
+package store
+
+import (
+	"context"
+	"time"
+)
+
+// Store opens transactions; every write in Concertmaster happens inside one
+type Store interface {
+	WithTx(ctx context.Context, fn func(tx Tx) error) error
+	Close() error
+}
+
+// Tx is the set of operations available inside a transaction
+type Tx interface {
+	PutScore(ctx context.Context, hash, name, source string, at time.Time) error
+	GetScoreSource(ctx context.Context, hash string) (string, error)
+
+	InsertPerformance(ctx context.Context, p Performance) error
+	GetPerformance(ctx context.Context, id string) (Performance, error)
+	FindPerformanceByKey(ctx context.Context, idempotencyKey string) (Performance, error)
+	ListPerformances(ctx context.Context, f ListFilter) ([]Performance, error)
+	ActivePerformanceIDs(ctx context.Context) ([]string, error)
+	// UpdatePerformance writes p when the stored state equals from, else ErrConflict
+	UpdatePerformance(ctx context.Context, p Performance, from PerformanceState) error
+
+	InsertPart(ctx context.Context, p Part) error
+	GetPart(ctx context.Context, id string) (Part, error)
+	ListParts(ctx context.Context, performanceID string) ([]Part, error)
+	// UpdatePart writes p when stored state and epoch equal guard, else ErrConflict
+	UpdatePart(ctx context.Context, p Part, guard PartGuard) error
+	// QueuedParts pages through queued parts by priority then age, starting after cursor
+	QueuedParts(ctx context.Context, after QueueCursor, limit int) ([]Part, error)
+	ExpiredLeases(ctx context.Context, now time.Time, limit int) ([]Part, error)
+	CountTriggered(ctx context.Context, performanceID, trigger string) (int, error)
+
+	AppendJournal(ctx context.Context, e JournalEntry) error
+	UpsertChair(ctx context.Context, c Chair) error
+}

@@ -1,0 +1,181 @@
+package engine
+
+import (
+	"context"
+	"errors"
+
+	"github.com/saembit/concertmaster/internal/scheduler"
+	"github.com/saembit/concertmaster/internal/store"
+)
+
+// Lease hands up to offer.FreeSlots queued parts to a chair. Each lease bumps the part's epoch,
+// which fences off any earlier holder
+func (e *Engine) Lease(ctx context.Context, offer scheduler.ChairOffer) ([]store.Part, error) {
+	var leased []store.Part
+	err := e.store.WithTx(ctx, func(tx store.Tx) error {
+		now := e.clock.Now()
+		chair := store.Chair{ID: offer.ChairID, Labels: offer.Labels, Instruments: offer.Instruments, LastSeenAt: now}
+		if err := tx.UpsertChair(ctx, chair); err != nil {
+			return err
+		}
+		picked, err := pickCandidates(ctx, tx, offer)
+		if err != nil {
+			return err
+		}
+		for _, part := range picked {
+			got, err := e.leaseOne(ctx, tx, part, offer.ChairID)
+			if err != nil {
+				return err
+			}
+			leased = append(leased, got)
+		}
+		return nil
+	})
+	return leased, err
+}
+
+// pickCandidates pages through the queue until the chair's slots are filled, so a wall of parts
+// no connected chair can run doesn't hide runnable parts behind it
+func pickCandidates(ctx context.Context, tx store.Tx, offer scheduler.ChairOffer) ([]store.Part, error) {
+	var (
+		picked  []store.Part
+		cursor  store.QueueCursor
+		scanned int
+	)
+	for len(picked) < offer.FreeSlots && scanned < maxCandidateScan {
+		page, err := tx.QueuedParts(ctx, cursor, candidatePageSize)
+		if err != nil {
+			return nil, err
+		}
+		need := offer
+		need.FreeSlots = offer.FreeSlots - len(picked)
+		picked = append(picked, scheduler.Pick(page, need)...)
+		scanned += len(page)
+		if len(page) < candidatePageSize {
+			break
+		}
+		cursor = store.CursorAfter(page[len(page)-1])
+	}
+	return picked, nil
+}
+
+func (e *Engine) leaseOne(ctx context.Context, tx store.Tx, part store.Part, chairID string) (store.Part, error) {
+	guard := store.PartGuard{State: part.State, LeaseEpoch: part.LeaseEpoch}
+	part.State = store.PartLeased
+	part.ChairID = chairID
+	part.LeaseEpoch++
+	part.LeaseExpiresAt = e.clock.Now().Add(e.leaseTTL)
+	if err := tx.UpdatePart(ctx, part, guard); err != nil {
+		return store.Part{}, err
+	}
+	if err := e.markPerformanceRunning(ctx, tx, part.PerformanceID); err != nil {
+		return store.Part{}, err
+	}
+	data := map[string]any{"chair": chairID, "epoch": part.LeaseEpoch, "attempt": part.Attempt}
+	return part, e.journal(ctx, tx, ActorChair, "part", part.ID, "part.leased", data)
+}
+
+func (e *Engine) markPerformanceRunning(ctx context.Context, tx store.Tx, id string) error {
+	perf, err := tx.GetPerformance(ctx, id)
+	if err != nil {
+		return err
+	}
+	if perf.State != store.PerformancePending {
+		return nil
+	}
+	perf.State = store.PerformanceRunning
+	perf.StartedAt = e.clock.Now()
+	if err := tx.UpdatePerformance(ctx, perf, store.PerformancePending); err != nil {
+		return err
+	}
+	return e.journal(ctx, tx, ActorSystem, "performance", id, "performance.running", nil)
+}
+
+// Heartbeat confirms a chair still holds a part, extends the lease and reports whether to stop
+func (e *Engine) Heartbeat(ctx context.Context, chairID, partID string, epoch int64) (bool, error) {
+	var isCancelWanted bool
+	err := e.store.WithTx(ctx, func(tx store.Tx) error {
+		part, err := fencedPart(ctx, tx, chairID, partID, epoch)
+		if err != nil {
+			return err
+		}
+		guard := store.PartGuard{State: part.State, LeaseEpoch: part.LeaseEpoch}
+		now := e.clock.Now()
+		if part.State == store.PartLeased {
+			part.State = store.PartRunning
+			part.StartedAt = now
+		}
+		part.LeaseExpiresAt = now.Add(e.leaseTTL)
+		if err := tx.UpdatePart(ctx, part, guard); err != nil {
+			return err
+		}
+		perf, err := tx.GetPerformance(ctx, part.PerformanceID)
+		if err != nil {
+			return err
+		}
+		isCancelWanted = part.IsCancelWanted || perf.State.IsTerminal()
+		return nil
+	})
+	return isCancelWanted, err
+}
+
+// fencedPart loads a part and proves the caller is its current lease holder
+func fencedPart(ctx context.Context, tx store.Tx, chairID, partID string, epoch int64) (store.Part, error) {
+	part, err := tx.GetPart(ctx, partID)
+	if err != nil {
+		return store.Part{}, mapNotFound(err)
+	}
+	isHeld := part.State == store.PartLeased || part.State == store.PartRunning
+	if !isHeld || part.ChairID != chairID || part.LeaseEpoch != epoch {
+		return store.Part{}, ErrStaleLease
+	}
+	return part, nil
+}
+
+// ReapExpired requeues or fails every part whose lease ran out, and returns how many it handled
+func (e *Engine) ReapExpired(ctx context.Context) (int, error) {
+	var expired []store.Part
+	err := e.store.WithTx(ctx, func(tx store.Tx) error {
+		var err error
+		expired, err = tx.ExpiredLeases(ctx, e.clock.Now(), reapBatchLimit)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	reaped := 0
+	for _, scanned := range expired {
+		err := e.store.WithTx(ctx, func(tx store.Tx) error {
+			return e.reapOne(ctx, tx, scanned)
+		})
+		if errors.Is(err, errLeaseRenewed) || errors.Is(err, store.ErrConflict) {
+			// The chair completed or heartbeated between the scan and this write
+			continue
+		}
+		if err != nil {
+			e.log.Error("reap failed", "part", scanned.ID, "err", err)
+			continue
+		}
+		reaped++
+		e.log.Warn("lease expired", "part", scanned.ID, "chair", scanned.ChairID, "epoch", scanned.LeaseEpoch)
+	}
+	return reaped, nil
+}
+
+var errLeaseRenewed = errors.New("lease renewed since scan")
+
+// reapOne re-reads the part inside the write transaction and only fails it when the lease is still
+// the one scanned and still expired, so a heartbeat that landed after the scan wins
+func (e *Engine) reapOne(ctx context.Context, tx store.Tx, scanned store.Part) error {
+	current, err := tx.GetPart(ctx, scanned.ID)
+	if err != nil {
+		return err
+	}
+	isHeld := current.State == store.PartLeased || current.State == store.PartRunning
+	isSameLease := current.LeaseEpoch == scanned.LeaseEpoch
+	isStillExpired := current.LeaseExpiresAt.Before(e.clock.Now())
+	if !isHeld || !isSameLease || !isStillExpired {
+		return errLeaseRenewed
+	}
+	return e.failAttempt(ctx, tx, current, attemptFailure{class: ClassLeaseLost, isRetryable: true, isInfra: true})
+}

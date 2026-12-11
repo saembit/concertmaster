@@ -1,0 +1,15 @@
+# Two sections: build writes a file, test reads it back in the same scratch dir
+name: hello
+sections:
+  - name: build
+    instrument: shell
+    run: |
+      echo "building on $(hostname)"
+      echo "hello from build" > artifact.txt
+  - name: test
+    instrument: shell
+    needs: [build]
+    max_attempts: 2
+    run: |
+      grep -q "hello from build" artifact.txt
+      echo "test passed"

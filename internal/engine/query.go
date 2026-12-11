@@ -1,0 +1,42 @@
+package engine
+
+import (
+	"context"
+
+	"github.com/saembit/concertmaster/internal/store"
+)
+
+// PerformanceView is a performance with its parts, for reads
+type PerformanceView struct {
+	Performance store.Performance
+	Parts       []store.Part
+}
+
+// Get returns one performance and its parts
+func (e *Engine) Get(ctx context.Context, id string) (PerformanceView, error) {
+	var view PerformanceView
+	err := e.store.WithTx(ctx, func(tx store.Tx) error {
+		perf, err := tx.GetPerformance(ctx, id)
+		if err != nil {
+			return mapNotFound(err)
+		}
+		parts, err := tx.ListParts(ctx, id)
+		if err != nil {
+			return err
+		}
+		view = PerformanceView{Performance: perf, Parts: parts}
+		return nil
+	})
+	return view, err
+}
+
+// List returns performances newest first
+func (e *Engine) List(ctx context.Context, f store.ListFilter) ([]store.Performance, error) {
+	var out []store.Performance
+	err := e.store.WithTx(ctx, func(tx store.Tx) error {
+		var err error
+		out, err = tx.ListPerformances(ctx, f)
+		return err
+	})
+	return out, err
+}

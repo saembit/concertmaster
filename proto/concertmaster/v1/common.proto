@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package concertmaster.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1";
+
+// Lifecycle of one run of a score
+enum PerformanceState {
+  PERFORMANCE_STATE_UNSPECIFIED = 0;
+  PERFORMANCE_STATE_PENDING = 1;
+  PERFORMANCE_STATE_RUNNING = 2;
+  PERFORMANCE_STATE_HELD = 3;
+  PERFORMANCE_STATE_SUCCEEDED = 4;
+  PERFORMANCE_STATE_FAILED = 5;
+  PERFORMANCE_STATE_CANCELLED = 6;
+}
+
+// Lifecycle of one section executed once
+enum PartState {
+  PART_STATE_UNSPECIFIED = 0;
+  PART_STATE_QUEUED = 1;
+  PART_STATE_LEASED = 2;
+  PART_STATE_RUNNING = 3;
+  PART_STATE_PARKED = 4;
+  PART_STATE_SUCCEEDED = 5;
+  PART_STATE_FAILED = 6;
+  PART_STATE_CANCELLED = 7;
+}
+
+message Part {
+  string id = 1;
+  string performance_id = 2;
+  string section = 3;
+  int32 attempt = 4;
+  PartState state = 5;
+  string instrument = 6;
+  string chair_id = 7;
+  int64 lease_epoch = 8;
+  int32 exit_code = 9;
+  string failure_class = 10;
+  string output_tail = 11;
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp started_at = 13;
+  google.protobuf.Timestamp ended_at = 14;
+  int32 infra_failures = 15;
+  int32 max_attempts = 16;
+}
+
+message Performance {
+  string id = 1;
+  string project = 2;
+  string score_name = 3;
+  string score_hash = 4;
+  PerformanceState state = 5;
+  int32 priority = 6;
+  string cue_kind = 7;
+  repeated Part parts = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp started_at = 10;
+  google.protobuf.Timestamp ended_at = 11;
+}

@@ -1,0 +1,109 @@
+package score
+
+import (
+	"strings"
+	"testing"
+)
+
+const validScore = `
+name: hello
+sections:
+  - name: build
+    instrument: shell
+    run: echo build
+  - name: test
+    instrument: shell
+    run: echo test
+    needs: [build]
+    max_attempts: 2
+    on_fail: { goto: build }
+`
+
+func TestParseValidAppliesDefaults(t *testing.T) {
+	s, err := Parse([]byte(validScore))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	build := s.Sections[0]
+	if build.Timeout != DefaultTimeout.String() || build.MaxAttempts != DefaultMaxAttempts {
+		t.Fatalf("defaults not applied: %+v", build)
+	}
+	test := s.Sections[1]
+	if test.OnFail.MaxLoops != DefaultMaxLoops {
+		t.Fatalf("on_fail default not applied: %+v", test.OnFail)
+	}
+}
+
+func TestParseRejects(t *testing.T) {
+	cases := []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{"unknown field", "name: a\nsections:\n  - name: x\n    instrument: shell\n    run: ls\n    bogus: 1\n", "field bogus not found"},
+		{"bad name", "name: Bad Name\nsections:\n  - name: x\n    instrument: shell\n    run: ls\n", "name \"Bad Name\""},
+		{"no sections", "name: a\nsections: []\n", "at least one section"},
+		{"duplicate", "name: a\nsections:\n  - {name: x, instrument: shell, run: ls}\n  - {name: x, instrument: shell, run: ls}\n", "duplicate"},
+		{"unknown need", "name: a\nsections:\n  - {name: x, instrument: shell, run: ls, needs: [y]}\n", "unknown section \"y\""},
+		{"shell without run", "name: a\nsections:\n  - {name: x, instrument: shell}\n", "run: required"},
+		{"bad timeout", "name: a\nsections:\n  - {name: x, instrument: shell, run: ls, timeout: soon}\n", "timeout"},
+		{"too many attempts", "name: a\nsections:\n  - {name: x, instrument: shell, run: ls, max_attempts: 99}\n", "max_attempts"},
+		{"bad goto", "name: a\nsections:\n  - {name: x, instrument: shell, run: ls, on_fail: {goto: nope}}\n", "on_fail.goto"},
+		{"cycle", "name: a\nsections:\n  - {name: x, instrument: shell, run: ls, needs: [y]}\n  - {name: y, instrument: shell, run: ls, needs: [x]}\n", "cycle"},
+		{"goto not upstream", "name: a\nsections:\n  - {name: lint, instrument: shell, run: ls}\n  - {name: build, instrument: shell, run: ls}\n  - {name: test, instrument: shell, run: ls, needs: [build], on_fail: {goto: lint}}\n", "not upstream"},
+		{"bad label", "name: a\nsections:\n  - {name: x, instrument: shell, run: ls, chair: {labels: [\"BAD LABEL\"]}}\n", "chair.labels"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.yaml))
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if !IsValidationError(err) {
+				t.Fatalf("expected a validation error, got %T", err)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q does not mention %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestHashIgnoresFormatting(t *testing.T) {
+	a, err := Compile([]byte(validScore))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reformatted := strings.ReplaceAll(validScore, "needs: [build]", "needs:\n      - build")
+	b, err := Compile([]byte(reformatted))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Hash != b.Hash {
+		t.Fatalf("hash changed with formatting: %s vs %s", a.Hash, b.Hash)
+	}
+}
+
+func TestPlanLookups(t *testing.T) {
+	p, err := Compile([]byte(validScore))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := p.Roots()
+	if len(roots) != 1 || roots[0].Name != "build" {
+		t.Fatalf("roots = %+v", roots)
+	}
+	if _, isFound := p.Section("test"); !isFound {
+		t.Fatal("section test not found")
+	}
+	if _, isFound := p.Section("missing"); isFound {
+		t.Fatal("missing section reported found")
+	}
+}
+
+func TestGotoUpstreamAccepted(t *testing.T) {
+	yaml := "name: a\nsections:\n  - {name: plan, instrument: shell, run: ls}\n  - {name: code, instrument: shell, run: ls, needs: [plan]}\n  - {name: test, instrument: shell, run: ls, needs: [code], on_fail: {goto: plan}}\n  - {name: self, instrument: shell, run: ls, on_fail: {goto: self}}\n"
+	if _, err := Parse([]byte(yaml)); err != nil {
+		t.Fatalf("indirect upstream and self goto rejected: %v", err)
+	}
+}

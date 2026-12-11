@@ -1,0 +1,44 @@
+// Package score parses, validates and compiles score.yaml pipeline definitions.
+package score
+
+import "time"
+
+// Defaults applied when a score leaves a field empty
+const (
+	DefaultTimeout     = 30 * time.Minute
+	DefaultMaxAttempts = 1
+	DefaultMaxLoops    = 3
+	MaxMaxAttempts     = 10
+	MaxMaxLoops        = 10
+	MaxSections        = 64
+)
+
+// Score is the YAML document as written
+type Score struct {
+	Name     string    `yaml:"name" json:"name"`
+	Sections []Section `yaml:"sections" json:"sections"`
+}
+
+// Section is one stage of a score
+type Section struct {
+	Name        string            `yaml:"name" json:"name"`
+	Instrument  string            `yaml:"instrument" json:"instrument"`
+	Run         string            `yaml:"run,omitempty" json:"run,omitempty"`
+	Needs       []string          `yaml:"needs,omitempty" json:"needs,omitempty"`
+	Chair       ChairSelector     `yaml:"chair,omitempty" json:"chair,omitempty"`
+	Env         map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
+	Timeout     string            `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	MaxAttempts int               `yaml:"max_attempts,omitempty" json:"max_attempts,omitempty"`
+	OnFail      *OnFail           `yaml:"on_fail,omitempty" json:"on_fail,omitempty"`
+}
+
+// ChairSelector says which chairs may run a section
+type ChairSelector struct {
+	Labels []string `yaml:"labels,omitempty" json:"labels,omitempty"`
+}
+
+// OnFail sends a failed section back to an earlier one a bounded number of times
+type OnFail struct {
+	Goto     string `yaml:"goto" json:"goto"`
+	MaxLoops int    `yaml:"max_loops,omitempty" json:"max_loops,omitempty"`
+}

@@ -1,0 +1,17 @@
+version: "2"
+linters:
+  enable:
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - revive
+    - unconvert
+  settings:
+    gosec:
+      excludes:
+        # The shell instrument runs user supplied commands on purpose
+        - G204
+  exclusions:
+    paths:
+      - gen

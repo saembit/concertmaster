@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package concertmaster.v1;
+
+option go_package = "github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1";
+
+// Score tooling: validation now, registration and dry runs later
+service ScoreService {
+  rpc Validate(ValidateScoreRequest) returns (ValidateScoreResponse);
+}
+
+message ValidateScoreRequest {
+  string score_yaml = 1;
+}
+
+message ValidateScoreResponse {
+  bool is_valid = 1;
+  repeated string problems = 2;
+  string score_hash = 3;
+  repeated string sections = 4;
+}
