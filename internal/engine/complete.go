@@ -78,8 +78,6 @@ type attemptFailure struct {
 	isRateLimit bool
 	exitCode    int
 	outputTail  string
-	// notBefore holds the retry back, after a rate limit
-	notBefore time.Time
 }
 
 // CompletePart records a chair's result, fenced by epoch, then advances the performance
@@ -93,11 +91,32 @@ func (e *Engine) CompletePart(ctx context.Context, c Completion) error {
 		if err != nil {
 			return err
 		}
-		if err := e.applyCompletion(ctx, tx, part, c); err != nil {
+		if err := e.completeWithinBudget(ctx, tx, part, c); err != nil {
 			return err
 		}
 		return e.enforceBudget(ctx, tx, part.PerformanceID)
 	}))
+}
+
+// completeWithinBudget fails a run that ends badly over budget outright, so it neither retries nor
+// loops into work that would be cancelled at once
+func (e *Engine) completeWithinBudget(ctx context.Context, tx store.Tx, part store.Part, c Completion) error {
+	if c.Reason == ExitOK || c.Reason == ExitCancelled {
+		return e.applyCompletion(ctx, tx, part, c)
+	}
+	perf, err := tx.GetPerformance(ctx, part.PerformanceID)
+	if err != nil {
+		return err
+	}
+	isOver, err := isOverBudget(ctx, tx, perf, part)
+	if err != nil || !isOver {
+		if err != nil {
+			return err
+		}
+		return e.applyCompletion(ctx, tx, part, c)
+	}
+	failure := attemptFailure{class: ClassBudget, exitCode: c.ExitCode, outputTail: tail(c.OutputTail, MaxOutputTailBytes)}
+	return e.failAttempt(ctx, tx, part, failure)
 }
 
 // applyCompletion moves the part on according to how its run ended
@@ -112,9 +131,10 @@ func (e *Engine) applyCompletion(ctx context.Context, tx store.Tx, part store.Pa
 		failure := attemptFailure{class: ClassInterrupted, isRetryable: true, isInfra: true, exitCode: c.ExitCode, outputTail: outputTail}
 		return e.failAttempt(ctx, tx, part, failure)
 	case ExitRateLimited:
-		// The instrument is out of quota on this chair only; other chairs and fallbacks carry on
+		// Quota is usually one account every chair shares, so the instrument is out everywhere until it
+		// resets; a part with a fallback moves to it right away, one without waits for the reset
 		until := e.clock.Now().Add(rateLimitWait(part, c.RetryAfter))
-		if err := tx.SetQuota(ctx, c.ChairID, part.Instrument, until); err != nil {
+		if err := tx.SetQuota(ctx, SharedQuota, part.Instrument, until); err != nil {
 			return err
 		}
 		failure := attemptFailure{class: string(c.Reason), isRetryable: true, isRateLimit: true, exitCode: c.ExitCode,
@@ -179,6 +199,8 @@ func rateLimitWait(part store.Part, hint time.Duration) time.Duration {
 func (e *Engine) succeedPart(ctx context.Context, tx store.Tx, part store.Part, exitCode int, outputTail string) error {
 	guard := store.PartGuard{State: part.State, LeaseEpoch: part.LeaseEpoch}
 	part.State = store.PartSucceeded
+	// A pass ends any failure streak
+	part.FailureSig, part.SigRepeats = "", 0
 	part.ExitCode = exitCode
 	part.OutputTail = outputTail
 	part.EndedAt = e.clock.Now()
@@ -241,7 +263,7 @@ func (e *Engine) failAttempt(ctx context.Context, tx store.Tx, part store.Part, 
 			part.Attempt++
 			part.Feedback = feedbackFrom(part.Section, f.outputTail, f.class)
 		}
-		part.NotBefore = f.notBefore
+		part.NotBefore = zeroTime
 		part.State = store.PartQueued
 		if err := tx.UpdatePart(ctx, part, guard); err != nil {
 			return err
@@ -283,7 +305,8 @@ func (e *Engine) afterTerminalFailure(ctx context.Context, tx store.Tx, perf sto
 		return err
 	}
 	sec, isKnown := plan.Section(part.Section)
-	if isKnown && sec.OnFail != nil && part.FailureClass != ClassThrash {
+	isGuarded := part.FailureClass == ClassThrash || part.FailureClass == ClassBudget
+	if isKnown && sec.OnFail != nil && !isGuarded {
 		isLooped, err := e.tryGoto(ctx, tx, perf, plan, sec, part)
 		if err != nil || isLooped {
 			return err

@@ -20,20 +20,27 @@ const (
 )
 
 var (
-	// Runs of hex and digits change between runs (hashes, durations, ports, line numbers in temp paths)
-	volatileHex    = regexp.MustCompile(`\b[0-9a-f]{7,}\b`)
-	volatileDigits = regexp.MustCompile(`[0-9]+`)
-	whitespace     = regexp.MustCompile(`\s+`)
+	// Hashes, durations and long numbers (ports, pids, timestamps) change between runs of the same
+	// failure; short numbers stay, so "12 failed" and "3 failed" read as different
+	volatileHex      = regexp.MustCompile(`\b[0-9a-f]{7,}\b`)
+	volatileDuration = regexp.MustCompile(`\b[0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h)\b`)
+	volatileLong     = regexp.MustCompile(`[0-9]{5,}`)
+	whitespace       = regexp.MustCompile(`\s+`)
 )
 
-// failureSignature fingerprints a failure so the same failure on another run hashes the same
+// failureSignature fingerprints a failure so the same failure on another run hashes the same. A
+// failure with no output has nothing to compare, so it gets no signature and never counts as a repeat
 func failureSignature(class, output string) string {
+	if strings.TrimSpace(output) == "" {
+		return ""
+	}
 	text := strings.ToLower(output)
 	if len(text) > sigTailBytes {
 		text = text[len(text)-sigTailBytes:]
 	}
 	text = volatileHex.ReplaceAllString(text, "#")
-	text = volatileDigits.ReplaceAllString(text, "#")
+	text = volatileDuration.ReplaceAllString(text, "#")
+	text = volatileLong.ReplaceAllString(text, "#")
 	text = whitespace.ReplaceAllString(strings.TrimSpace(text), " ")
 	sum := sha256.Sum256([]byte(class + "\x00" + text))
 	return hex.EncodeToString(sum[:8])
@@ -52,7 +59,11 @@ func trackFailure(ctx context.Context, tx store.Tx, perf store.Performance, part
 		}
 		prevSig, prevRepeats = prior.FailureSig, prior.SigRepeats
 	}
-	part.FailureSig, part.SigRepeats = sig, 1
+	part.FailureSig, part.SigRepeats = sig, 0
+	if sig == "" {
+		return false, nil
+	}
+	part.SigRepeats = 1
 	if sig == prevSig {
 		part.SigRepeats = prevRepeats + 1
 	}
@@ -64,11 +75,18 @@ func trackFailure(ctx context.Context, tx store.Tx, perf store.Performance, part
 	if !isKnown {
 		return false, nil
 	}
-	limit := score.SameFailureLimit(sec)
-	return limit > 0 && part.SigRepeats >= limit, nil
+	limit, isSet := score.SameFailureLimit(sec)
+	if limit <= 0 || part.SigRepeats < limit {
+		return false, nil
+	}
+	// Left at the default, the guard only stops a streak that spans loops; retries inside one part
+	// were asked for, to ride out flakes
+	isAcrossParts := part.SigRepeats > part.Attempt
+	return isSet || isAcrossParts, nil
 }
 
-// priorFailure is the section's newest earlier part that recorded a failure, or a zero part
+// priorFailure is the section's part right before this one when that part failed, else a zero
+// part: a success in between breaks the streak
 func priorFailure(ctx context.Context, tx store.Tx, part store.Part) (store.Part, error) {
 	parts, err := tx.ListParts(ctx, part.PerformanceID)
 	if err != nil {
@@ -76,11 +94,39 @@ func priorFailure(ctx context.Context, tx store.Tx, part store.Part) (store.Part
 	}
 	var prior store.Part
 	for _, p := range parts {
-		if p.Section == part.Section && p.ID != part.ID && p.FailureSig != "" && p.Seq > prior.Seq && p.Seq < part.Seq {
+		if p.Section == part.Section && p.Seq < part.Seq && p.Seq > prior.Seq {
 			prior = p
 		}
 	}
+	if prior.State != store.PartFailed {
+		return store.Part{}, nil
+	}
 	return prior, nil
+}
+
+// isOverBudget reports whether the performance's parts, with part's new totals, have spent past the budget
+func isOverBudget(ctx context.Context, tx store.Tx, perf store.Performance, part store.Part) (bool, error) {
+	plan, err := planFor(ctx, tx, perf)
+	if err != nil || plan.Score.Budget == nil {
+		return false, err
+	}
+	parts, err := tx.ListParts(ctx, perf.ID)
+	if err != nil {
+		return false, err
+	}
+	spent := part.Usage
+	for _, p := range parts {
+		if p.ID != part.ID {
+			spent = spent.Add(p.Usage)
+		}
+	}
+	return overBudget(plan.Score.Budget, spent), nil
+}
+
+func overBudget(budget *score.Budget, spent store.Usage) bool {
+	isOverCost := budget.USD > 0 && spent.CostMicros >= int64(budget.USD*1e6)
+	isOverTokens := budget.Tokens > 0 && spent.TokensIn+spent.TokensOut >= budget.Tokens
+	return isOverCost || isOverTokens
 }
 
 // enforceBudget fails the performance once its parts have spent past the score's budget
@@ -101,10 +147,7 @@ func (e *Engine) enforceBudget(ctx context.Context, tx store.Tx, performanceID s
 	for _, p := range parts {
 		spent = spent.Add(p.Usage)
 	}
-	budget := plan.Score.Budget
-	isOverCost := budget.USD > 0 && spent.CostMicros >= int64(budget.USD*1e6)
-	isOverTokens := budget.Tokens > 0 && spent.TokensIn+spent.TokensOut >= budget.Tokens
-	if !isOverCost && !isOverTokens {
+	if !overBudget(plan.Score.Budget, spent) {
 		return nil
 	}
 	data := map[string]any{"cost_micros": spent.CostMicros, "tokens": spent.TokensIn + spent.TokensOut}

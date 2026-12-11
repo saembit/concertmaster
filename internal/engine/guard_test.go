@@ -34,11 +34,15 @@ func TestRateLimitFailsOverToNextInstrument(t *testing.T) {
 	if second.Part.Instrument != "claude-code" || second.Model != "" {
 		t.Fatalf("fallback lease %s model %q", second.Part.Instrument, second.Model)
 	}
-	// Another chair still has codex quota, so it gets the primary
-	h.finish(second.Part, Completion{Reason: ExitRateLimited, RetryAfter: time.Hour})
+	// With both out of quota the part waits, on every chair, until the first one resets
+	h.finish(second.Part, Completion{Reason: ExitRateLimited, RetryAfter: 30 * time.Minute})
 	h.offer.ChairID = "chair_b"
-	if third := h.leaseRendered("code"); third.Part.Instrument != "codex" {
-		t.Fatalf("other chair leased %s", third.Part.Instrument)
+	if parts, _ := h.leaseParts(); len(parts) != 0 {
+		t.Fatal("leased with every instrument out of quota")
+	}
+	h.clock.Advance(31 * time.Minute)
+	if third := h.leaseRendered("code"); third.Part.Instrument != "claude-code" {
+		t.Fatalf("after the reset leased %s", third.Part.Instrument)
 	}
 }
 
@@ -57,7 +61,7 @@ func TestQuotaResetsAfterWait(t *testing.T) {
 
 func TestSameFailureStopsRetries(t *testing.T) {
 	h := newHarness(t)
-	perf := h.start("name: t\nsections:\n  - {name: test, instrument: shell, run: x, max_attempts: 5}\n")
+	perf := h.start("name: t\nsections:\n  - {name: test, instrument: shell, run: x, max_attempts: 5, guard: {same_failure: 3}}\n")
 	for i := range 3 {
 		part := h.leaseOne("test")
 		h.finish(part, Completion{Reason: ExitFailed, OutputTail: "FAIL TestX (0." + string(rune('1'+i)) + "s) at 0xdeadbeef1"})
@@ -144,5 +148,79 @@ func TestFailureSignatureIgnoresNoise(t *testing.T) {
 	c := failureSignature("failed", "FAIL TestY (0.12s)")
 	if a != b || a == c {
 		t.Fatalf("a %s b %s c %s", a, b, c)
+	}
+}
+
+func TestDefaultGuardLetsRetriesRideOutFlakes(t *testing.T) {
+	h := newHarness(t)
+	perf := h.start("name: t\nsections:\n  - {name: test, instrument: shell, run: x, max_attempts: 5}\n")
+	for range 4 {
+		h.finish(h.leaseOne("test"), Completion{Reason: ExitFailed, OutputTail: "connection refused"})
+	}
+	h.complete(h.leaseOne("test"), ExitOK)
+	if got := h.state(perf.ID); got != store.PerformanceSucceeded {
+		t.Fatalf("state %s", got)
+	}
+}
+
+func TestSuccessBreaksTheStreak(t *testing.T) {
+	h := newHarness(t)
+	perf := h.start(`
+name: s
+sections:
+  - {name: code, instrument: shell, run: x}
+  - {name: test, instrument: shell, run: y, needs: [code], max_attempts: 3}
+  - {name: lint, instrument: shell, run: z, needs: [test], on_fail: {goto: code, max_loops: 3}}
+`)
+	h.complete(h.leaseOne("code"), ExitOK)
+	h.finish(h.leaseOne("test"), Completion{Reason: ExitFailed, OutputTail: "X"})
+	h.finish(h.leaseOne("test"), Completion{Reason: ExitFailed, OutputTail: "X"})
+	h.complete(h.leaseOne("test"), ExitOK)
+	h.finish(h.leaseOne("lint"), Completion{Reason: ExitFailed, OutputTail: "style"})
+	h.complete(h.leaseOne("code"), ExitOK)
+	h.finish(h.leaseOne("test"), Completion{Reason: ExitFailed, OutputTail: "X"})
+	if got := h.state(perf.ID); got.IsTerminal() {
+		t.Fatalf("state %s: a pass in between should have reset the streak", got)
+	}
+}
+
+func TestEmptyOutputNeverTrips(t *testing.T) {
+	if failureSignature("failed", "  \n") != "" {
+		t.Fatal("empty output got a signature")
+	}
+	if failureSignature("failed", "12 of 40 failed") == failureSignature("failed", "3 of 40 failed") {
+		t.Fatal("progress read as the same failure")
+	}
+}
+
+func TestRateLimitHoldsEveryChair(t *testing.T) {
+	h := newHarness(t)
+	h.offer.Instruments = []string{"codex"}
+	h.startWith(failoverScore, nil)
+	part := h.leaseRendered("code").Part
+	h.finish(part, Completion{Reason: ExitRateLimited, RetryAfter: time.Hour})
+	// Every other codex chair is held back too, instead of burning the wait budget in seconds
+	for _, id := range []string{"chair_b", "chair_c"} {
+		h.offer.ChairID = id
+		if parts, _ := h.leaseParts(); len(parts) != 0 {
+			t.Fatalf("%s leased a part waiting on quota", id)
+		}
+	}
+}
+
+func TestBudgetFailureDoesNotLoop(t *testing.T) {
+	h := newHarness(t)
+	perf := h.start(`
+name: b
+budget: {usd: 1}
+sections:
+  - {name: code, instrument: shell, run: x}
+  - {name: test, instrument: shell, run: y, needs: [code], on_fail: {goto: code}}
+`)
+	h.complete(h.leaseOne("code"), ExitOK)
+	h.finish(h.leaseOne("test"), Completion{Reason: ExitFailed, OutputTail: "boom", Usage: store.Usage{CostMicros: 2_000_000}})
+	view, _ := h.eng.Get(h.ctx, perf.ID)
+	if view.Performance.State != store.PerformanceFailed || len(view.Parts) != 2 || view.Parts[1].FailureClass != ClassBudget {
+		t.Fatalf("state %s parts %d", view.Performance.State, len(view.Parts))
 	}
 }

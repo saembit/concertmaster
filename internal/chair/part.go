@@ -206,11 +206,15 @@ func (c *Chair) removeWorkspace(ws workspace, log *slog.Logger) {
 }
 
 func runRequest(a *cmv1.Assignment, workdir string) instrument.RunRequest {
-	return instrument.RunRequest{
-		PartID: a.PartId, Attempt: int(a.Attempt), Workdir: workdir, Run: a.Run, Prompt: a.Prompt,
-		Model: a.Model, Permissions: a.Permissions, Env: a.Env,
+	req := instrument.RunRequest{
+		PartID: a.PartId, Attempt: int(a.Attempt), LeaseEpoch: a.LeaseEpoch, Workdir: workdir, Run: a.Run,
+		Prompt: a.Prompt, Model: a.Model, Permissions: a.Permissions, Env: a.Env,
 		Timeout: time.Duration(a.TimeoutSeconds) * time.Second,
 	}
+	if sb := a.Sandbox; sb != nil {
+		req.Sandbox = &instrument.Sandbox{Image: sb.Image, Network: sb.Network, Memory: sb.Memory, CPUs: sb.Cpus}
+	}
+	return req
 }
 
 func commitMessage(a *cmv1.Assignment) string {

@@ -173,9 +173,11 @@ type Part struct {
 	// FailureSig fingerprints the latest failure; SigRepeats counts how many failures in a row shared it
 	FailureSig string
 	SigRepeats int
-	CreatedAt  time.Time
-	StartedAt  time.Time
-	EndedAt    time.Time
+	// Sandbox runs the part in a container; nil runs it on the chair
+	Sandbox   *Sandbox
+	CreatedAt time.Time
+	StartedAt time.Time
+	EndedAt   time.Time
 }
 
 // PartGuard is the state and epoch a guarded part update expects to find
@@ -223,4 +225,12 @@ type ListFilter struct {
 	Limit   int
 	// BeforeID pages backwards from this id (ids sort by creation time)
 	BeforeID string
+}
+
+// Sandbox is the container a part runs in
+type Sandbox struct {
+	Image   string  `json:"image"`
+	Network string  `json:"network"`
+	Memory  string  `json:"memory,omitempty"`
+	CPUs    float64 `json:"cpus,omitempty"`
 }

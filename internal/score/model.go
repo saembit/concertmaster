@@ -42,10 +42,23 @@ type Budget struct {
 	Tokens int64   `yaml:"tokens,omitempty" json:"tokens,omitempty"`
 }
 
+// Sandbox runs a shell section in a container on a chair with a container runtime
+type Sandbox struct {
+	Image string `yaml:"image" json:"image"`
+	// Network is deny (no network, the default) or open
+	Network string  `yaml:"network,omitempty" json:"network,omitempty"`
+	Memory  string  `yaml:"memory,omitempty" json:"memory,omitempty"`
+	CPUs    float64 `yaml:"cpus,omitempty" json:"cpus,omitempty"`
+}
+
+// SandboxLabel is the label chairs with a working container runtime advertise, and sandboxed sections require
+const SandboxLabel = "docker"
+
 // Guard tunes thrash detection for a section
 type Guard struct {
-	// SameFailure is how many failures in a row with the same signature end the section; 0 turns it off
-	SameFailure int `yaml:"same_failure" json:"same_failure"`
+	// SameFailure is how many failures in a row with the same signature end the section; 0 turns it
+	// off. Left out, the default applies across loops only, so plain retries can still ride out flakes
+	SameFailure *int `yaml:"same_failure,omitempty" json:"same_failure,omitempty"`
 }
 
 // Workspace names the code a performance starts from; the server fetches it into its git relay
@@ -64,6 +77,7 @@ type Section struct {
 	Instrument  string            `yaml:"instrument" json:"instrument"`
 	Fallback    []string          `yaml:"fallback,omitempty" json:"fallback,omitempty"`
 	Guard       *Guard            `yaml:"guard,omitempty" json:"guard,omitempty"`
+	Sandbox     *Sandbox          `yaml:"sandbox,omitempty" json:"sandbox,omitempty"`
 	Run         string            `yaml:"run,omitempty" json:"run,omitempty"`
 	Prompt      string            `yaml:"prompt,omitempty" json:"prompt,omitempty"`
 	Model       string            `yaml:"model,omitempty" json:"model,omitempty"`
@@ -87,10 +101,10 @@ type OnFail struct {
 	MaxLoops int    `yaml:"max_loops,omitempty" json:"max_loops,omitempty"`
 }
 
-// SameFailureLimit is the thrash threshold for a section, 0 meaning off
-func SameFailureLimit(sec Section) int {
-	if sec.Guard == nil {
-		return DefaultSameFailure
+// SameFailureLimit is the thrash threshold for a section, 0 meaning off, and whether the score set it
+func SameFailureLimit(sec Section) (int, bool) {
+	if sec.Guard == nil || sec.Guard.SameFailure == nil {
+		return DefaultSameFailure, false
 	}
-	return sec.Guard.SameFailure
+	return *sec.Guard.SameFailure, true
 }

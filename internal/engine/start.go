@@ -121,9 +121,17 @@ func (e *Engine) newPart(perf store.Performance, sec score.Section, trigger stri
 	if len(sec.Fallback) > 0 {
 		chain = append([]string{sec.Instrument}, sec.Fallback...)
 	}
+	var sandbox *store.Sandbox
+	if sb := sec.Sandbox; sb != nil {
+		sandbox = &store.Sandbox{Image: sb.Image, Network: sb.Network, Memory: sb.Memory, CPUs: sb.CPUs}
+		// Only chairs with a working container runtime can take it
+		if !slices.Contains(labels, score.SandboxLabel) {
+			labels = append(labels, score.SandboxLabel)
+		}
+	}
 	return store.Part{
-		Chain: chain,
-		ID:    ids.New(ids.PartPrefix), PerformanceID: perf.ID, Section: sec.Name, Attempt: 1,
+		Chain: chain, Sandbox: sandbox,
+		ID: ids.New(ids.PartPrefix), PerformanceID: perf.ID, Section: sec.Name, Attempt: 1,
 		MaxAttempts: sec.MaxAttempts, State: store.PartQueued, Instrument: sec.Instrument, Run: sec.Run,
 		Prompt: sec.Prompt, Model: sec.Model, Permissions: sec.Permissions, Env: sec.Env, Labels: labels, TimeoutSeconds: int64(score.TimeoutOf(sec).Seconds()),
 		Priority: perf.Priority, Trigger: trigger, CreatedAt: e.clock.Now(),

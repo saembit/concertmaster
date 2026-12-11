@@ -18,6 +18,8 @@ var (
 	namePattern       = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 	instrumentPattern = regexp.MustCompile(`^[a-z][a-z0-9:_-]{0,62}$`)
 	labelPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	imagePattern      = regexp.MustCompile(`^[a-z0-9][a-zA-Z0-9._/:@-]{0,254}$`)
+	memoryPattern     = regexp.MustCompile(`^[1-9][0-9]{0,6}[kmg]?$`)
 	refPattern        = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,254}$`)
 	modelPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
 )
@@ -79,6 +81,9 @@ func applyDefaults(s *Score) {
 		sec := &s.Sections[i]
 		if sec.Timeout == "" {
 			sec.Timeout = DefaultTimeout.String()
+		}
+		if sec.Sandbox != nil && sec.Sandbox.Network == "" {
+			sec.Sandbox.Network = "deny"
 		}
 		if sec.Permissions == "" {
 			sec.Permissions = DefaultPermissions
@@ -174,7 +179,8 @@ func validateSection(i int, sec Section, index map[string]int) []string {
 	}
 	problems = append(problems, validateWork(at, sec)...)
 	problems = append(problems, validateFallback(at, sec)...)
-	if sec.Guard != nil && (sec.Guard.SameFailure < 0 || sec.Guard.SameFailure == 1) {
+	problems = append(problems, validateSandbox(at, sec)...)
+	if limit, isSet := SameFailureLimit(sec); isSet && (limit < 0 || limit == 1) {
 		problems = append(problems, at+".guard.same_failure must be 0 (off) or at least 2")
 	}
 	if d, err := time.ParseDuration(sec.Timeout); err != nil || d <= 0 {
@@ -340,4 +346,29 @@ func validateBudget(b *Budget) []string {
 		return []string{"budget: set usd, tokens or both, as positive numbers"}
 	}
 	return nil
+}
+
+// validateSandbox keeps sandboxes to shell sections and their values to forms Docker reads as values
+func validateSandbox(at string, sec Section) []string {
+	sb := sec.Sandbox
+	if sb == nil {
+		return nil
+	}
+	var problems []string
+	if sec.Instrument != "shell" {
+		problems = append(problems, at+".sandbox: only shell sections can run in a sandbox for now")
+	}
+	if !imagePattern.MatchString(sb.Image) {
+		problems = append(problems, fmt.Sprintf("%s.sandbox.image %q must be an image reference like golang:1.26", at, sb.Image))
+	}
+	if sb.Network != "deny" && sb.Network != "open" {
+		problems = append(problems, at+".sandbox.network must be deny or open")
+	}
+	if sb.Memory != "" && !memoryPattern.MatchString(sb.Memory) {
+		problems = append(problems, fmt.Sprintf("%s.sandbox.memory %q must look like 512m or 2g", at, sb.Memory))
+	}
+	if sb.CPUs < 0 || sb.CPUs > 256 {
+		problems = append(problems, at+".sandbox.cpus must be between 0 and 256")
+	}
+	return problems
 }

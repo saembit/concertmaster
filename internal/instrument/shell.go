@@ -24,6 +24,8 @@ type Shell struct {
 	// TerminateWait is the grace between SIGTERM and SIGKILL, and how long to wait for output
 	// pipes after the shell exits; zero means 10s
 	TerminateWait time.Duration
+	// Runtime is the docker or podman binary for sandboxed parts; empty refuses them
+	Runtime string
 }
 
 // Name returns "shell"
@@ -43,9 +45,10 @@ func (s Shell) Run(ctx context.Context, req RunRequest) (Result, error) {
 	defer cancelTimeout()
 
 	output := newTailBuffer(shellOutputMax)
-	cmd := exec.CommandContext(runCtx, "/bin/sh", "-c", req.Run)
-	cmd.Dir = req.Workdir
-	cmd.Env = mergeEnv(req.Env)
+	cmd, err := s.command(runCtx, req)
+	if err != nil {
+		return Result{}, err
+	}
 	cmd.Stdout, cmd.Stderr = output, output
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return signalGroup(cmd, syscall.SIGTERM) }
@@ -58,6 +61,9 @@ func (s Shell) Run(ctx context.Context, req RunRequest) (Result, error) {
 	runErr := cmd.Run()
 	// Sweep up anything the command left running in its group
 	_ = signalGroup(cmd, syscall.SIGKILL)
+	if req.Sandbox != nil {
+		removeContainer(s.Runtime, containerName(req))
+	}
 	result := Result{Output: output.String(), Duration: time.Since(started), ExitCode: exitCode(cmd)}
 	result.Reason = classify(ctx, runCtx, cmd, runErr)
 	if result.Reason == ReasonCrashed && cmd.ProcessState == nil {
@@ -65,6 +71,24 @@ func (s Shell) Run(ctx context.Context, req RunRequest) (Result, error) {
 		return result, runErr
 	}
 	return result, nil
+}
+
+// command is /bin/sh -c on the chair, or the same inside a container when the part is sandboxed
+func (s Shell) command(ctx context.Context, req RunRequest) (*exec.Cmd, error) {
+	if req.Sandbox == nil {
+		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", req.Run)
+		cmd.Dir = req.Workdir
+		cmd.Env = mergeEnv(req.Env)
+		return cmd, nil
+	}
+	if s.Runtime == "" {
+		return nil, errors.New("shell: this part wants a sandbox and this chair has no container runtime")
+	}
+	cmd := exec.CommandContext(ctx, s.Runtime, sandboxArgs(req)...)
+	cmd.Dir = req.Workdir
+	// The runtime client itself gets the chair's env minus secrets; the container gets only the section's
+	cmd.Env = mergeEnv(nil)
+	return cmd, nil
 }
 
 func classify(parent, run context.Context, cmd *exec.Cmd, runErr error) Reason {

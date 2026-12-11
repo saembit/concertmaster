@@ -182,7 +182,9 @@ type Assignment struct {
 	Permissions string `protobuf:"bytes,12,opt,name=permissions,proto3" json:"permissions,omitempty"`
 	Attempt     int32  `protobuf:"varint,13,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	// Set when the server runs a git relay; the part works in a fresh checkout instead of a scratch dir
-	Workspace     *Workspace `protobuf:"bytes,14,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Workspace *Workspace `protobuf:"bytes,14,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	// Set when the part must run in a container
+	Sandbox       *Sandbox `protobuf:"bytes,15,opt,name=sandbox,proto3" json:"sandbox,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -315,6 +317,82 @@ func (x *Assignment) GetWorkspace() *Workspace {
 	return nil
 }
 
+func (x *Assignment) GetSandbox() *Sandbox {
+	if x != nil {
+		return x.Sandbox
+	}
+	return nil
+}
+
+type Sandbox struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Image string                 `protobuf:"bytes,1,opt,name=image,proto3" json:"image,omitempty"`
+	// deny or open
+	Network       string  `protobuf:"bytes,2,opt,name=network,proto3" json:"network,omitempty"`
+	Memory        string  `protobuf:"bytes,3,opt,name=memory,proto3" json:"memory,omitempty"`
+	Cpus          float64 `protobuf:"fixed64,4,opt,name=cpus,proto3" json:"cpus,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Sandbox) Reset() {
+	*x = Sandbox{}
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Sandbox) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Sandbox) ProtoMessage() {}
+
+func (x *Sandbox) ProtoReflect() protoreflect.Message {
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Sandbox.ProtoReflect.Descriptor instead.
+func (*Sandbox) Descriptor() ([]byte, []int) {
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Sandbox) GetImage() string {
+	if x != nil {
+		return x.Image
+	}
+	return ""
+}
+
+func (x *Sandbox) GetNetwork() string {
+	if x != nil {
+		return x.Network
+	}
+	return ""
+}
+
+func (x *Sandbox) GetMemory() string {
+	if x != nil {
+		return x.Memory
+	}
+	return ""
+}
+
+func (x *Sandbox) GetCpus() float64 {
+	if x != nil {
+		return x.Cpus
+	}
+	return 0
+}
+
 // Where a part's code comes from and where it goes, all on the server's git relay
 type Workspace struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -332,7 +410,7 @@ type Workspace struct {
 
 func (x *Workspace) Reset() {
 	*x = Workspace{}
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[2]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -344,7 +422,7 @@ func (x *Workspace) String() string {
 func (*Workspace) ProtoMessage() {}
 
 func (x *Workspace) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[2]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -357,7 +435,7 @@ func (x *Workspace) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Workspace.ProtoReflect.Descriptor instead.
 func (*Workspace) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{2}
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Workspace) GetRepoPath() string {
@@ -399,7 +477,7 @@ type WorkspaceInput struct {
 
 func (x *WorkspaceInput) Reset() {
 	*x = WorkspaceInput{}
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[3]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -411,7 +489,7 @@ func (x *WorkspaceInput) String() string {
 func (*WorkspaceInput) ProtoMessage() {}
 
 func (x *WorkspaceInput) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[3]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -424,7 +502,7 @@ func (x *WorkspaceInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkspaceInput.ProtoReflect.Descriptor instead.
 func (*WorkspaceInput) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{3}
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *WorkspaceInput) GetSection() string {
@@ -457,7 +535,7 @@ type LeaseResponse struct {
 
 func (x *LeaseResponse) Reset() {
 	*x = LeaseResponse{}
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[4]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -469,7 +547,7 @@ func (x *LeaseResponse) String() string {
 func (*LeaseResponse) ProtoMessage() {}
 
 func (x *LeaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[4]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -482,7 +560,7 @@ func (x *LeaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeaseResponse.ProtoReflect.Descriptor instead.
 func (*LeaseResponse) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{4}
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *LeaseResponse) GetAssignments() []*Assignment {
@@ -503,7 +581,7 @@ type HeartbeatRequest struct {
 
 func (x *HeartbeatRequest) Reset() {
 	*x = HeartbeatRequest{}
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[5]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -515,7 +593,7 @@ func (x *HeartbeatRequest) String() string {
 func (*HeartbeatRequest) ProtoMessage() {}
 
 func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[5]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -528,7 +606,7 @@ func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatRequest.ProtoReflect.Descriptor instead.
 func (*HeartbeatRequest) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{5}
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *HeartbeatRequest) GetChairId() string {
@@ -563,7 +641,7 @@ type HeartbeatResponse struct {
 
 func (x *HeartbeatResponse) Reset() {
 	*x = HeartbeatResponse{}
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[6]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -575,7 +653,7 @@ func (x *HeartbeatResponse) String() string {
 func (*HeartbeatResponse) ProtoMessage() {}
 
 func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[6]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -588,7 +666,7 @@ func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatResponse.ProtoReflect.Descriptor instead.
 func (*HeartbeatResponse) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{6}
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *HeartbeatResponse) GetIsCancelRequested() bool {
@@ -632,7 +710,7 @@ type CompleteRequest struct {
 
 func (x *CompleteRequest) Reset() {
 	*x = CompleteRequest{}
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[7]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -644,7 +722,7 @@ func (x *CompleteRequest) String() string {
 func (*CompleteRequest) ProtoMessage() {}
 
 func (x *CompleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[7]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -657,7 +735,7 @@ func (x *CompleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteRequest.ProtoReflect.Descriptor instead.
 func (*CompleteRequest) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{7}
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CompleteRequest) GetChairId() string {
@@ -773,7 +851,7 @@ type CompleteResponse struct {
 
 func (x *CompleteResponse) Reset() {
 	*x = CompleteResponse{}
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[8]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -785,7 +863,7 @@ func (x *CompleteResponse) String() string {
 func (*CompleteResponse) ProtoMessage() {}
 
 func (x *CompleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_concertmaster_v1_chair_proto_msgTypes[8]
+	mi := &file_concertmaster_v1_chair_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -798,7 +876,7 @@ func (x *CompleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteResponse.ProtoReflect.Descriptor instead.
 func (*CompleteResponse) Descriptor() ([]byte, []int) {
-	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{8}
+	return file_concertmaster_v1_chair_proto_rawDescGZIP(), []int{9}
 }
 
 var File_concertmaster_v1_chair_proto protoreflect.FileDescriptor
@@ -812,7 +890,7 @@ const file_concertmaster_v1_chair_proto_rawDesc = "" +
 	"free_slots\x18\x02 \x01(\x05R\tfreeSlots\x12\x16\n" +
 	"\x06labels\x18\x03 \x03(\tR\x06labels\x12 \n" +
 	"\vinstruments\x18\x04 \x03(\tR\vinstruments\x12!\n" +
-	"\fwait_seconds\x18\x05 \x01(\x05R\vwaitSeconds\"\xa4\x04\n" +
+	"\fwait_seconds\x18\x05 \x01(\x05R\vwaitSeconds\"\xd9\x04\n" +
 	"\n" +
 	"Assignment\x12\x17\n" +
 	"\apart_id\x18\x01 \x01(\tR\x06partId\x12%\n" +
@@ -832,10 +910,16 @@ const file_concertmaster_v1_chair_proto_rawDesc = "" +
 	"\x05model\x18\v \x01(\tR\x05model\x12 \n" +
 	"\vpermissions\x18\f \x01(\tR\vpermissions\x12\x18\n" +
 	"\aattempt\x18\r \x01(\x05R\aattempt\x129\n" +
-	"\tworkspace\x18\x0e \x01(\v2\x1b.concertmaster.v1.WorkspaceR\tworkspace\x1a6\n" +
+	"\tworkspace\x18\x0e \x01(\v2\x1b.concertmaster.v1.WorkspaceR\tworkspace\x123\n" +
+	"\asandbox\x18\x0f \x01(\v2\x19.concertmaster.v1.SandboxR\asandbox\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x98\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"e\n" +
+	"\aSandbox\x12\x14\n" +
+	"\x05image\x18\x01 \x01(\tR\x05image\x12\x18\n" +
+	"\anetwork\x18\x02 \x01(\tR\anetwork\x12\x16\n" +
+	"\x06memory\x18\x03 \x01(\tR\x06memory\x12\x12\n" +
+	"\x04cpus\x18\x04 \x01(\x01R\x04cpus\"\x98\x01\n" +
 	"\tWorkspace\x12\x1b\n" +
 	"\trepo_path\x18\x01 \x01(\tR\brepoPath\x12\x19\n" +
 	"\bbase_ref\x18\x02 \x01(\tR\abaseRef\x128\n" +
@@ -907,39 +991,41 @@ func file_concertmaster_v1_chair_proto_rawDescGZIP() []byte {
 }
 
 var file_concertmaster_v1_chair_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_concertmaster_v1_chair_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_concertmaster_v1_chair_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_concertmaster_v1_chair_proto_goTypes = []any{
 	(ExitReason)(0),           // 0: concertmaster.v1.ExitReason
 	(*LeaseRequest)(nil),      // 1: concertmaster.v1.LeaseRequest
 	(*Assignment)(nil),        // 2: concertmaster.v1.Assignment
-	(*Workspace)(nil),         // 3: concertmaster.v1.Workspace
-	(*WorkspaceInput)(nil),    // 4: concertmaster.v1.WorkspaceInput
-	(*LeaseResponse)(nil),     // 5: concertmaster.v1.LeaseResponse
-	(*HeartbeatRequest)(nil),  // 6: concertmaster.v1.HeartbeatRequest
-	(*HeartbeatResponse)(nil), // 7: concertmaster.v1.HeartbeatResponse
-	(*CompleteRequest)(nil),   // 8: concertmaster.v1.CompleteRequest
-	(*CompleteResponse)(nil),  // 9: concertmaster.v1.CompleteResponse
-	nil,                       // 10: concertmaster.v1.Assignment.EnvEntry
-	(*Usage)(nil),             // 11: concertmaster.v1.Usage
+	(*Sandbox)(nil),           // 3: concertmaster.v1.Sandbox
+	(*Workspace)(nil),         // 4: concertmaster.v1.Workspace
+	(*WorkspaceInput)(nil),    // 5: concertmaster.v1.WorkspaceInput
+	(*LeaseResponse)(nil),     // 6: concertmaster.v1.LeaseResponse
+	(*HeartbeatRequest)(nil),  // 7: concertmaster.v1.HeartbeatRequest
+	(*HeartbeatResponse)(nil), // 8: concertmaster.v1.HeartbeatResponse
+	(*CompleteRequest)(nil),   // 9: concertmaster.v1.CompleteRequest
+	(*CompleteResponse)(nil),  // 10: concertmaster.v1.CompleteResponse
+	nil,                       // 11: concertmaster.v1.Assignment.EnvEntry
+	(*Usage)(nil),             // 12: concertmaster.v1.Usage
 }
 var file_concertmaster_v1_chair_proto_depIdxs = []int32{
-	10, // 0: concertmaster.v1.Assignment.env:type_name -> concertmaster.v1.Assignment.EnvEntry
-	3,  // 1: concertmaster.v1.Assignment.workspace:type_name -> concertmaster.v1.Workspace
-	4,  // 2: concertmaster.v1.Workspace.inputs:type_name -> concertmaster.v1.WorkspaceInput
-	2,  // 3: concertmaster.v1.LeaseResponse.assignments:type_name -> concertmaster.v1.Assignment
-	0,  // 4: concertmaster.v1.CompleteRequest.exit_reason:type_name -> concertmaster.v1.ExitReason
-	11, // 5: concertmaster.v1.CompleteRequest.usage:type_name -> concertmaster.v1.Usage
-	1,  // 6: concertmaster.v1.ChairService.Lease:input_type -> concertmaster.v1.LeaseRequest
-	6,  // 7: concertmaster.v1.ChairService.Heartbeat:input_type -> concertmaster.v1.HeartbeatRequest
-	8,  // 8: concertmaster.v1.ChairService.Complete:input_type -> concertmaster.v1.CompleteRequest
-	5,  // 9: concertmaster.v1.ChairService.Lease:output_type -> concertmaster.v1.LeaseResponse
-	7,  // 10: concertmaster.v1.ChairService.Heartbeat:output_type -> concertmaster.v1.HeartbeatResponse
-	9,  // 11: concertmaster.v1.ChairService.Complete:output_type -> concertmaster.v1.CompleteResponse
-	9,  // [9:12] is the sub-list for method output_type
-	6,  // [6:9] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	11, // 0: concertmaster.v1.Assignment.env:type_name -> concertmaster.v1.Assignment.EnvEntry
+	4,  // 1: concertmaster.v1.Assignment.workspace:type_name -> concertmaster.v1.Workspace
+	3,  // 2: concertmaster.v1.Assignment.sandbox:type_name -> concertmaster.v1.Sandbox
+	5,  // 3: concertmaster.v1.Workspace.inputs:type_name -> concertmaster.v1.WorkspaceInput
+	2,  // 4: concertmaster.v1.LeaseResponse.assignments:type_name -> concertmaster.v1.Assignment
+	0,  // 5: concertmaster.v1.CompleteRequest.exit_reason:type_name -> concertmaster.v1.ExitReason
+	12, // 6: concertmaster.v1.CompleteRequest.usage:type_name -> concertmaster.v1.Usage
+	1,  // 7: concertmaster.v1.ChairService.Lease:input_type -> concertmaster.v1.LeaseRequest
+	7,  // 8: concertmaster.v1.ChairService.Heartbeat:input_type -> concertmaster.v1.HeartbeatRequest
+	9,  // 9: concertmaster.v1.ChairService.Complete:input_type -> concertmaster.v1.CompleteRequest
+	6,  // 10: concertmaster.v1.ChairService.Lease:output_type -> concertmaster.v1.LeaseResponse
+	8,  // 11: concertmaster.v1.ChairService.Heartbeat:output_type -> concertmaster.v1.HeartbeatResponse
+	10, // 12: concertmaster.v1.ChairService.Complete:output_type -> concertmaster.v1.CompleteResponse
+	10, // [10:13] is the sub-list for method output_type
+	7,  // [7:10] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_concertmaster_v1_chair_proto_init() }
@@ -954,7 +1040,7 @@ func file_concertmaster_v1_chair_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_concertmaster_v1_chair_proto_rawDesc), len(file_concertmaster_v1_chair_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

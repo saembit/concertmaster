@@ -33,8 +33,10 @@ const (
 type RunRequest struct {
 	PartID  string
 	Attempt int
-	Workdir string
-	Run     string
+	// LeaseEpoch is unique per lease of the part, for names that must not collide across reruns
+	LeaseEpoch int64
+	Workdir    string
+	Run        string
 	// Prompt is the rendered section prompt, for agent instruments
 	Prompt string
 	Model  string
@@ -42,6 +44,8 @@ type RunRequest struct {
 	Permissions string
 	Env         map[string]string
 	Timeout     time.Duration
+	// Sandbox runs the part in a container; only the shell instrument supports it
+	Sandbox *Sandbox
 }
 
 // Usage is what one run spent, as far as the instrument can tell

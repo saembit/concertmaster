@@ -41,6 +41,16 @@ message Assignment {
   int32 attempt = 13;
   // Set when the server runs a git relay; the part works in a fresh checkout instead of a scratch dir
   Workspace workspace = 14;
+  // Set when the part must run in a container
+  Sandbox sandbox = 15;
+}
+
+message Sandbox {
+  string image = 1;
+  // deny or open
+  string network = 2;
+  string memory = 3;
+  double cpus = 4;
 }
 
 // Where a part's code comes from and where it goes, all on the server's git relay

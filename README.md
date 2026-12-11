@@ -33,8 +33,9 @@ Now the long term goal is plugging in agents like Claude Code, Codex, OpenCode a
 - **Feedback loops**: when a test section fails and loops back, its output lands in the coding agent's next prompt
 - **Permissions per section**: `read_only`, `edit` or `full`, enforced on ACP permission requests and mapped to each CLI's own modes
 - **Diffs and spend**: every part records the diff it left behind and the tokens and dollars it used; `cm diff` and `cm get` show them
-- **Quota aware**: a rate limited agent is out of quota on that chair only (until the provider's hint, else 5m, 15m, 60m); other chairs keep using it, and `fallback: [claude-code]` switches instruments instead of waiting, all without using up attempts
-- **Thrash guard**: when a section fails the same way 3 times in a row (counted across loops, with timings, hashes and ports ignored), the performance stops instead of burning tokens; `guard: { same_failure: N }` tunes it, `0` turns it off
+- **Quota aware**: a rate limited agent is out of quota on every chair until the provider's hint (else 5m, 15m, 60m), and `fallback: [claude-code]` switches instruments instead of waiting, all without using up attempts
+- **Thrash guard**: when a section keeps failing the same way across loops (3 in a row, with timings, hashes and ports ignored), the performance stops instead of burning tokens; `guard: { same_failure: N }` tunes it and applies it to plain retries too, `0` turns it off
+- **Sandboxes**: `sandbox: { image: golang:1.26, network: deny }` runs a shell section in a locked down container (no network, no capabilities, your uid, only the section's env) on any chair with Docker or Podman
 - **Budgets**: `budget: { usd: 5, tokens: 2000000 }` fails a performance that spends past it, and `cm server --daily-usd 50` stops all leasing for the rest of the day (UTC)
 - **Work moves between machines**: give a score `workspace: { repo: ..., ref: main }` and every part gets a fresh checkout; its result goes back to the server's git relay as a commit, so the next section can run on any chair
 - **Merges for fan in**: a section that needs two others starts from both of their results merged; a real conflict fails it once instead of retrying the same merge

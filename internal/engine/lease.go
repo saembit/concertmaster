@@ -118,7 +118,10 @@ func (e *Engine) leaseOne(ctx context.Context, tx store.Tx, part store.Part, cha
 	return Leased{Part: part, Prompt: e.renderPrompt(perf, part), Model: model, Performance: perf, Inputs: inputs}, nil
 }
 
-// effectiveOffer drops instruments that are out of quota on this chair, and closes the offer when
+// SharedQuota keys quota every chair shares; per chair accounts can key by chair id later
+const SharedQuota = ""
+
+// effectiveOffer drops instruments that are out of quota, and closes the offer when
 // the daily spend cap is reached
 func (e *Engine) effectiveOffer(ctx context.Context, tx store.Tx, now time.Time, offer scheduler.ChairOffer) (scheduler.ChairOffer, bool, error) {
 	if e.dailyCostMicros > 0 {
@@ -131,14 +134,14 @@ func (e *Engine) effectiveOffer(ctx context.Context, tx store.Tx, now time.Time,
 			return offer, false, nil
 		}
 	}
-	exhausted, err := tx.ExhaustedInstruments(ctx, offer.ChairID, now)
+	exhausted, err := tx.ExhaustedInstruments(ctx, SharedQuota, now)
 	if err != nil || len(exhausted) == 0 {
 		return offer, err == nil, err
 	}
 	offer.Instruments = slices.DeleteFunc(slices.Clone(offer.Instruments), func(name string) bool {
 		return slices.Contains(exhausted, name)
 	})
-	return offer, true, nil
+	return offer, len(offer.Instruments) > 0, nil
 }
 
 // startOfDay is midnight UTC on now's day, when the daily cap resets

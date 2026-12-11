@@ -94,6 +94,8 @@ type chairSpec struct {
 	wrap func(cmv1connect.ChairServiceClient) cmv1connect.ChairServiceClient
 	// isRelay points the chair at the server's git relay
 	isRelay bool
+	// runtime is a container runtime for sandboxed sections
+	runtime string
 }
 
 func startChairWith(t *testing.T, addr string, spec chairSpec) context.CancelFunc {
@@ -102,7 +104,7 @@ func startChairWith(t *testing.T, addr string, spec chairSpec) context.CancelFun
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{}}, spec.extra...)...)
+	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{Runtime: spec.runtime}}, spec.extra...)...)
 	if err != nil {
 		t.Fatal(err)
 	}

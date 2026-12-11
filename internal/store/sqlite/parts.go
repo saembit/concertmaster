@@ -16,12 +16,13 @@ const partColumns = `seq, id, performance_id, section, attempt, infra_failures, 
 	cancel_wanted, exit_code, failure_class, output_tail, created_at, started_at, ended_at,
 	prompt, model, permissions, feedback, not_before, has_diff, usage_model, tokens_in, tokens_out,
 	tokens_cache_read, tokens_cache_write, cost_micros, rate_limits, checkpoint, base_sha, chain_json,
-	failure_sig, sig_repeats`
+	failure_sig, sig_repeats, sandbox_json`
 
 func scanPart(row interface{ Scan(...any) error }) (store.Part, error) {
 	var (
 		p                                store.Part
 		envJSON, labelsJSON, fallbacks   string
+		sandboxJSON                      string
 		cancelWanted, hasDiff            int
 		expires, created, started, ended sql.NullInt64
 		notBefore                        sql.NullInt64
@@ -32,7 +33,7 @@ func scanPart(row interface{ Scan(...any) error }) (store.Part, error) {
 		&created, &started, &ended,
 		&p.Prompt, &p.Model, &p.Permissions, &p.Feedback, &notBefore, &hasDiff, &p.Usage.Model,
 		&p.Usage.TokensIn, &p.Usage.TokensOut, &p.Usage.TokensCacheRead, &p.Usage.TokensCacheWrite,
-		&p.Usage.CostMicros, &p.RateLimits, &p.Checkpoint, &p.BaseSHA, &fallbacks, &p.FailureSig, &p.SigRepeats)
+		&p.Usage.CostMicros, &p.RateLimits, &p.Checkpoint, &p.BaseSHA, &fallbacks, &p.FailureSig, &p.SigRepeats, &sandboxJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.Part{}, store.ErrNotFound
 	}
@@ -47,6 +48,12 @@ func scanPart(row interface{ Scan(...any) error }) (store.Part, error) {
 	}
 	if err := json.Unmarshal([]byte(fallbacks), &p.Chain); err != nil {
 		return store.Part{}, fmt.Errorf("decode chain of part %s: %w", p.ID, err)
+	}
+	if sandboxJSON != "" {
+		p.Sandbox = &store.Sandbox{}
+		if err := json.Unmarshal([]byte(sandboxJSON), p.Sandbox); err != nil {
+			return store.Part{}, fmt.Errorf("decode sandbox of part %s: %w", p.ID, err)
+		}
 	}
 	p.IsCancelWanted = cancelWanted == 1
 	p.HasDiff = hasDiff == 1
@@ -69,16 +76,22 @@ func (t *tx) InsertPart(ctx context.Context, p store.Part) error {
 	if err != nil {
 		return err
 	}
+	sandboxJSON := ""
+	if p.Sandbox != nil {
+		if sandboxJSON, err = marshalJSON(p.Sandbox); err != nil {
+			return err
+		}
+	}
 	_, err = t.tx.ExecContext(ctx, `INSERT INTO parts (id, performance_id, section, attempt, infra_failures, max_attempts,
 		state, instrument, run, env_json, labels_json, timeout_seconds, priority, trigger, chair_id,
 		lease_epoch, lease_expires_at, cancel_wanted, exit_code, failure_class, output_tail,
-		created_at, started_at, ended_at, prompt, model, permissions, feedback, not_before, chain_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		created_at, started_at, ended_at, prompt, model, permissions, feedback, not_before, chain_json, sandbox_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, p.PerformanceID, p.Section, p.Attempt, p.InfraFailures, p.MaxAttempts, p.State, p.Instrument, p.Run,
 		envJSON, labelsJSON, p.TimeoutSeconds, p.Priority, p.Trigger, p.ChairID, p.LeaseEpoch,
 		toMillis(p.LeaseExpiresAt), boolToInt(p.IsCancelWanted), p.ExitCode, p.FailureClass,
 		p.OutputTail, toMillis(p.CreatedAt), toMillis(p.StartedAt), toMillis(p.EndedAt),
-		p.Prompt, p.Model, p.Permissions, p.Feedback, toMillis(p.NotBefore), fallbacks)
+		p.Prompt, p.Model, p.Permissions, p.Feedback, toMillis(p.NotBefore), fallbacks, sandboxJSON)
 	if err != nil {
 		return fmt.Errorf("insert part %s: %w", p.ID, err)
 	}

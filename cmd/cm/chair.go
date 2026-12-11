@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,6 +16,7 @@ import (
 	"github.com/saembit/concertmaster/internal/ids"
 	"github.com/saembit/concertmaster/internal/instrument"
 	"github.com/saembit/concertmaster/internal/logging"
+	"github.com/saembit/concertmaster/internal/score"
 	"github.com/spf13/cobra"
 )
 
@@ -25,6 +30,8 @@ type chairFlags struct {
 	isNoDiffs    bool
 	maxDiffBytes int
 	leaseWait    time.Duration
+	// sandboxRuntime is the docker or podman binary; "none" turns sandboxes off
+	sandboxRuntime string
 	// agents comes from the config file's agents block
 	agents map[string]instrument.AgentConfig
 }
@@ -40,6 +47,7 @@ func addChairFlags(cmd *cobra.Command, c *chairFlags) {
 	flags.StringVar(&c.workRoot, "work-root", envOr("CM_WORK_ROOT", defaultWorkRoot()), "scratch directory for parts (CM_WORK_ROOT)")
 	flags.BoolVar(&c.isNoDiffs, "no-diffs", false, "do not record what each part changed in its workdir")
 	flags.IntVar(&c.maxDiffBytes, "max-diff-bytes", chair.DefaultMaxDiffBytes, "cut captured diffs at this size")
+	flags.StringVar(&c.sandboxRuntime, "sandbox-runtime", envOr("CM_SANDBOX_RUNTIME", "docker"), "container runtime for sandboxed sections, docker or podman; none turns them off (CM_SANDBOX_RUNTIME)")
 	flags.DurationVar(&c.leaseWait, "lease-wait", chair.DefaultLeaseWait, "how long a lease call waits on the server for work; 0 polls")
 }
 
@@ -83,7 +91,8 @@ func buildChair(g *globalFlags, c *chairFlags, clients client.Clients) (*chair.C
 	for _, choice := range choices {
 		log.Info("agent instrument", "name", choice.Name, "mode", choice.Mode, "command", strings.Join(choice.Command, " "))
 	}
-	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{}}, agents...)...)
+	runtime, labels := sandboxRuntime(c, log)
+	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{Runtime: runtime}}, agents...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +101,7 @@ func buildChair(g *globalFlags, c *chairFlags, clients client.Clients) (*chair.C
 		leaseWait = -1
 	}
 	return chair.New(chair.Options{
-		ID: c.id, Client: clients.Chairs, Instruments: registry, Labels: c.labels,
+		ID: c.id, Client: clients.Chairs, Instruments: registry, Labels: labels,
 		Slots: c.slots, WorkRoot: c.workRoot, Logger: log, CaptureDiffs: !c.isNoDiffs,
 		MaxDiffBytes: c.maxDiffBytes, LeaseWait: leaseWait,
 		RelayURL: clients.BaseURL, RelayToken: c.chairToken, CACert: g.caCert,
@@ -121,4 +130,26 @@ func splitEnv(key string) []string {
 		return nil
 	}
 	return strings.Split(raw, ",")
+}
+
+// sandboxRuntime finds a working container runtime and adds the label sandboxed sections ask for.
+// Leftover containers from a crash are removed before any part runs
+func sandboxRuntime(c *chairFlags, log *slog.Logger) (string, []string) {
+	labels := slices.Clone(c.labels)
+	if c.sandboxRuntime == "" || c.sandboxRuntime == "none" {
+		return "", labels
+	}
+	runtime, err := exec.LookPath(c.sandboxRuntime)
+	if err != nil || !instrument.RuntimeWorks(context.Background(), runtime) {
+		log.Info("no container runtime, sandboxed sections go to other chairs", "runtime", c.sandboxRuntime)
+		return "", labels
+	}
+	if err := instrument.RemoveLeftovers(context.Background(), runtime); err != nil {
+		log.Warn("could not clear leftover sandbox containers", "err", err)
+	}
+	if !slices.Contains(labels, score.SandboxLabel) {
+		labels = append(labels, score.SandboxLabel)
+	}
+	log.Info("sandboxes on", "runtime", runtime)
+	return runtime, labels
 }

@@ -170,16 +170,16 @@ Done when: `cm dev` runs a server plus a local chair, `cm perform examples/score
 
 ### Failover, quota, budgets, guards
 - [x] M4.1 `fallback: [claude-code]` on agent sections; the lease picks the first instrument in the chain the chair has with quota left, and the section's model only goes to the primary
-- [x] M4.2 Quota per chair and instrument: a rate limit marks the pair exhausted until the hint or backoff, so other chairs and fallbacks keep going
+- [x] M4.2 Quota per instrument, shared by every chair (one account is the common case): a rate limit takes the instrument out everywhere until the hint or backoff, a fallback picks the part up at once, and a part with nothing left waits for the first reset
 - [x] M4.3 `budget: { usd, tokens }` per performance, checked after every run; crossing it stops active parts and fails the performance (`budget.exceeded` in the journal)
 - [x] M4.4 `--daily-usd` on the server: no leases once the day's recorded spend (UTC) reaches it
-- [x] M4.5 Thrash guard: failure signature over the normalized output tail; `guard: { same_failure: N }` (default 3, 0 off) stops retries and loops, counted across a section's parts; `guard.tripped` in the journal
+- [x] M4.5 Thrash guard: failure signature over the output tail with hashes, durations and long numbers stripped (empty output never counts); the default of 3 stops a streak that spans loops, and `guard: { same_failure: N }` also stops plain retries (0 off); a pass ends the streak; `guard.tripped` in the journal
 - [ ] M4.6 Oscillation (diff hash repeats) and no progress (tokens without a new diff) guards
 - [ ] M4.7 Escalation ladder on a trip (tier up, switch instrument, fermata)
 
 ### Sandbox
-- [ ] M4.8 `sandbox: { image, network: deny|open }` on shell sections, run with Docker (or Podman), hardened
-- [ ] M4.9 Chairs advertise a `docker` label when the daemon answers
+- [x] M4.8 `sandbox: { image, network: deny|open, memory, cpus }` on shell sections: `docker run --rm --init` with no network unless open, `--cap-drop ALL`, `no-new-privileges`, a pids limit, the chair's uid, the worktree at `/work` and only the section's env; the container is force removed after a cancel or timeout
+- [x] M4.9 Chairs advertise a `docker` label when `--sandbox-runtime` (docker or podman) answers, sandboxed sections require it, and leftover `cm-part_*` containers are removed at start
 
 ### Cues
 - [ ] M4.10 Stored scores per project (`cm score apply`) with `cues:`
@@ -189,6 +189,22 @@ Done when: `cm dev` runs a server plus a local chair, `cm perform examples/score
 
 ### Output
 - [ ] M4.14 `output: { github_pr: ... }`: push the last checkpoint as a branch and open a PR
+
+## Notes from M4 so far
+
+- Review fixes on the guards:
+  - **Streaks.** A pass used to leave its old failure signature in place, so a later loop could trip on a streak that a success had broken.
+  - **Rate limits across chairs.** Quota was per chair, so every chair grabbed a rate limited part in turn and burned its wait budget in seconds. Quota is now shared.
+  - **Signatures.** Signatures were too coarse: empty output all matched, and "12 failed" equalled "3 failed".
+  - **Default guard.** The default guard capped plain retries meant for flakes.
+  - **`guard: {}`.** An empty guard turned the guard off silently.
+  - **Budget failures.** A failure over budget could loop into a part that was cancelled at once.
+  - **Exhausted offers.** An offer with no instruments left still scanned the queue.
+- Known gaps:
+  - Per chair subscriptions (one account per machine) need a `quota_scope: chair` option.
+  - Parts waiting on quota still sit in the lease scan.
+  - Sandboxes bind mount the worktree, so the container runtime must be on the chair itself (no remote `DOCKER_HOST`).
+  - Agents cannot run inside a sandbox yet.
 
 ## Deferred from M0/M1 on purpose
 - `sqlc`: hand-written SQL behind `Store` until the query count justifies it (it also needs cgo for its parser)

@@ -14,6 +14,7 @@ import (
 	"github.com/saembit/concertmaster/internal/engine"
 	"github.com/saembit/concertmaster/internal/relay"
 	"github.com/saembit/concertmaster/internal/scheduler"
+	"github.com/saembit/concertmaster/internal/store"
 )
 
 // Limits on chair calls
@@ -53,7 +54,7 @@ func (h *chairHandler) Lease(ctx context.Context, req *connect.Request[cmv1.Leas
 			PartId: p.ID, PerformanceId: p.PerformanceID, Section: p.Section, LeaseEpoch: p.LeaseEpoch,
 			Instrument: p.Instrument, Run: p.Run, Env: p.Env, TimeoutSeconds: p.TimeoutSeconds, LeaseTtlSeconds: ttl,
 			Prompt: l.Prompt, Model: l.Model, Permissions: p.Permissions, Attempt: convert.Int32(p.Attempt),
-			Workspace: h.workspaceFor(l),
+			Workspace: h.workspaceFor(l), Sandbox: toSandbox(p.Sandbox),
 		})
 	}
 	return connect.NewResponse(resp), nil
@@ -156,4 +157,11 @@ func isSHA(s string) bool {
 		}
 	}
 	return true
+}
+
+func toSandbox(sb *store.Sandbox) *cmv1.Sandbox {
+	if sb == nil {
+		return nil
+	}
+	return &cmv1.Sandbox{Image: sb.Image, Network: sb.Network, Memory: sb.Memory, Cpus: sb.CPUs}
 }

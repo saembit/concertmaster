@@ -176,7 +176,7 @@ sections:
   - {name: code, instrument: codex, prompt: x, fallback: [claude-code], guard: {same_failure: 0}}
 `
 	s, err := Parse([]byte(good))
-	if err != nil || SameFailureLimit(s.Sections[0]) != 0 || s.Budget.USD != 2.5 {
+	if limit, isSet := SameFailureLimit(s.Sections[0]); err != nil || limit != 0 || !isSet || s.Budget.USD != 2.5 {
 		t.Fatalf("good: %+v %v", s, err)
 	}
 	bad := map[string]string{
@@ -189,6 +189,24 @@ sections:
 	}
 	for name, body := range bad {
 		if _, err := Parse([]byte("name: a\n" + body)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestSandboxValidation(t *testing.T) {
+	s, err := Parse([]byte("name: a\nsections:\n  - {name: t, instrument: shell, run: ls, sandbox: {image: 'golang:1.26', memory: 2g}}\n"))
+	if err != nil || s.Sections[0].Sandbox.Network != "deny" {
+		t.Fatalf("good sandbox: %+v %v", s.Sections[0].Sandbox, err)
+	}
+	bad := map[string]string{
+		"agent":   "{name: t, instrument: codex, prompt: p, sandbox: {image: x}}",
+		"flag":    "{name: t, instrument: shell, run: ls, sandbox: {image: '--privileged'}}",
+		"network": "{name: t, instrument: shell, run: ls, sandbox: {image: x, network: host}}",
+		"memory":  "{name: t, instrument: shell, run: ls, sandbox: {image: x, memory: '1g --privileged'}}",
+	}
+	for name, sec := range bad {
+		if _, err := Parse([]byte("name: a\nsections:\n  - " + sec + "\n")); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
