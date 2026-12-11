@@ -87,8 +87,8 @@ cues:
   - github_issue: { repo: austin/foo, labels: [agent] }
   - cron: "0 3 * * *"
 budget:
-  usd_per_performance: 5.00
-  tokens_per_day: 20_000_000
+  usd: 5.00                             # Per performance; the server also takes --daily-usd
+  tokens: 20_000_000
 sections:
   - name: plan
     instrument: claude-code
@@ -96,11 +96,13 @@ sections:
     out: { motif: plan }
   - name: code
     needs: [plan]
-    instrument: [codex, claude-code]   # Ordered failover
+    instrument: codex
+    fallback: [claude-code]             # Used when codex is out of quota on a chair
     chair: { labels: [docker] }
     in: [plan]
     out: { motif: diff }
-    guard: { max_attempts: 3, thrash_detection: true }
+    max_attempts: 3
+    guard: { same_failure: 3 }          # Stop once the same failure comes back 3 times in a row
   - name: test
     needs: [code]
     instrument: shell

@@ -52,7 +52,7 @@ func (h *chairHandler) Lease(ctx context.Context, req *connect.Request[cmv1.Leas
 		resp.Assignments = append(resp.Assignments, &cmv1.Assignment{
 			PartId: p.ID, PerformanceId: p.PerformanceID, Section: p.Section, LeaseEpoch: p.LeaseEpoch,
 			Instrument: p.Instrument, Run: p.Run, Env: p.Env, TimeoutSeconds: p.TimeoutSeconds, LeaseTtlSeconds: ttl,
-			Prompt: l.Prompt, Model: p.Model, Permissions: p.Permissions, Attempt: convert.Int32(p.Attempt),
+			Prompt: l.Prompt, Model: l.Model, Permissions: p.Permissions, Attempt: convert.Int32(p.Attempt),
 			Workspace: h.workspaceFor(l),
 		})
 	}

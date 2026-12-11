@@ -167,3 +167,29 @@ func TestWorkspaceValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestFallbackGuardBudgetValidation(t *testing.T) {
+	good := `
+name: a
+budget: {usd: 2.5}
+sections:
+  - {name: code, instrument: codex, prompt: x, fallback: [claude-code], guard: {same_failure: 0}}
+`
+	s, err := Parse([]byte(good))
+	if err != nil || SameFailureLimit(s.Sections[0]) != 0 || s.Budget.USD != 2.5 {
+		t.Fatalf("good: %+v %v", s, err)
+	}
+	bad := map[string]string{
+		"shell fallback":  "sections:\n  - {name: x, instrument: shell, run: ls, fallback: [codex]}",
+		"fallback shell":  "sections:\n  - {name: x, instrument: codex, prompt: p, fallback: [shell]}",
+		"duplicate":       "sections:\n  - {name: x, instrument: codex, prompt: p, fallback: [codex]}",
+		"guard one":       "sections:\n  - {name: x, instrument: shell, run: ls, guard: {same_failure: 1}}",
+		"empty budget":    "budget: {}\nsections:\n  - {name: x, instrument: shell, run: ls}",
+		"negative budget": "budget: {usd: -1}\nsections:\n  - {name: x, instrument: shell, run: ls}",
+	}
+	for name, body := range bad {
+		if _, err := Parse([]byte("name: a\n" + body)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

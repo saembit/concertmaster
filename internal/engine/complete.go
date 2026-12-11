@@ -93,32 +93,45 @@ func (e *Engine) CompletePart(ctx context.Context, c Completion) error {
 		if err != nil {
 			return err
 		}
-		outputTail := tail(c.OutputTail, MaxOutputTailBytes)
-		switch c.Reason {
-		case ExitOK:
-			return e.succeedPart(ctx, tx, part, c.ExitCode, outputTail)
-		case ExitCancelled:
-			return e.cancelHeldPart(ctx, tx, part, outputTail)
-		case ExitInterrupted:
-			failure := attemptFailure{class: ClassInterrupted, isRetryable: true, isInfra: true, exitCode: c.ExitCode, outputTail: outputTail}
-			return e.failAttempt(ctx, tx, part, failure)
-		case ExitRateLimited:
-			failure := attemptFailure{class: string(c.Reason), isRetryable: true, isRateLimit: true, exitCode: c.ExitCode,
-				outputTail: outputTail, notBefore: e.clock.Now().Add(rateLimitWait(part, c.RetryAfter))}
-			return e.failAttempt(ctx, tx, part, failure)
-		default:
-			class := string(c.Reason)
-			if chairFailureClasses[c.FailureClass] {
-				class = c.FailureClass
-			}
-			// Merging the same inputs again conflicts the same way, so a conflict is not retried; a
-			// workspace failure is the platform's (relay down, git missing) and uses the infra budget
-			isRetryable := class != "merge_conflict"
-			isInfra := class == "workspace"
-			failure := attemptFailure{class: class, isRetryable: isRetryable, isInfra: isInfra, exitCode: c.ExitCode, outputTail: outputTail}
-			return e.failAttempt(ctx, tx, part, failure)
+		if err := e.applyCompletion(ctx, tx, part, c); err != nil {
+			return err
 		}
+		return e.enforceBudget(ctx, tx, part.PerformanceID)
 	}))
+}
+
+// applyCompletion moves the part on according to how its run ended
+func (e *Engine) applyCompletion(ctx context.Context, tx store.Tx, part store.Part, c Completion) error {
+	outputTail := tail(c.OutputTail, MaxOutputTailBytes)
+	switch c.Reason {
+	case ExitOK:
+		return e.succeedPart(ctx, tx, part, c.ExitCode, outputTail)
+	case ExitCancelled:
+		return e.cancelHeldPart(ctx, tx, part, outputTail)
+	case ExitInterrupted:
+		failure := attemptFailure{class: ClassInterrupted, isRetryable: true, isInfra: true, exitCode: c.ExitCode, outputTail: outputTail}
+		return e.failAttempt(ctx, tx, part, failure)
+	case ExitRateLimited:
+		// The instrument is out of quota on this chair only; other chairs and fallbacks carry on
+		until := e.clock.Now().Add(rateLimitWait(part, c.RetryAfter))
+		if err := tx.SetQuota(ctx, c.ChairID, part.Instrument, until); err != nil {
+			return err
+		}
+		failure := attemptFailure{class: string(c.Reason), isRetryable: true, isRateLimit: true, exitCode: c.ExitCode,
+			outputTail: outputTail}
+		return e.failAttempt(ctx, tx, part, failure)
+	default:
+		class := string(c.Reason)
+		if chairFailureClasses[c.FailureClass] {
+			class = c.FailureClass
+		}
+		// Merging the same inputs again conflicts the same way, so a conflict is not retried; a
+		// workspace failure is the platform's (relay down, git missing) and uses the infra budget
+		isRetryable := class != "merge_conflict"
+		isInfra := class == "workspace"
+		failure := attemptFailure{class: class, isRetryable: isRetryable, isInfra: isInfra, exitCode: c.ExitCode, outputTail: outputTail}
+		return e.failAttempt(ctx, tx, part, failure)
+	}
 }
 
 // recordRun appends the run's usage event, adds it to the part's running total and stores its diff.
@@ -203,6 +216,21 @@ func (e *Engine) failAttempt(ctx context.Context, tx store.Tx, part store.Part, 
 	if err != nil {
 		return err
 	}
+	if !f.isInfra && !f.isRateLimit {
+		isTripped, err := trackFailure(ctx, tx, perf, &part, f)
+		if err != nil {
+			return err
+		}
+		if isTripped {
+			// The same failure keeps coming back, so more attempts or loops would only burn tokens
+			f.isRetryable = false
+			part.FailureClass = ClassThrash
+			data := map[string]any{"signature": part.FailureSig, "repeats": part.SigRepeats, "class": f.class}
+			if err := e.journal(ctx, tx, ActorSystem, "part", part.ID, "guard.tripped", data); err != nil {
+				return err
+			}
+		}
+	}
 	if canRetry(part, perf, f) {
 		switch {
 		case f.isRateLimit:
@@ -255,7 +283,7 @@ func (e *Engine) afterTerminalFailure(ctx context.Context, tx store.Tx, perf sto
 		return err
 	}
 	sec, isKnown := plan.Section(part.Section)
-	if isKnown && sec.OnFail != nil {
+	if isKnown && sec.OnFail != nil && part.FailureClass != ClassThrash {
 		isLooped, err := e.tryGoto(ctx, tx, perf, plan, sec, part)
 		if err != nil || isLooped {
 			return err

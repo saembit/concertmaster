@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/saembit/concertmaster/internal/scheduler"
@@ -12,8 +13,10 @@ import (
 
 // Leased is one part handed to a chair, with its prompt rendered for this attempt
 type Leased struct {
-	Part        store.Part
-	Prompt      string
+	Part   store.Part
+	Prompt string
+	// Model is the section's model for its primary instrument, empty on a fallback that would not know it
+	Model       string
 	Performance store.Performance
 	// Inputs are the checkpoints the part starts from: its own last success first, then each need's
 	Inputs []Input
@@ -36,6 +39,10 @@ func (e *Engine) Lease(ctx context.Context, offer scheduler.ChairOffer) ([]Lease
 		now := e.clock.Now()
 		chair := store.Chair{ID: offer.ChairID, Labels: offer.Labels, Instruments: offer.Instruments, LastSeenAt: now}
 		if err := tx.UpsertChair(ctx, chair); err != nil {
+			return err
+		}
+		offer, isOpen, err := e.effectiveOffer(ctx, tx, now, offer)
+		if err != nil || !isOpen {
 			return err
 		}
 		picked, err := pickCandidates(ctx, tx, now, offer)
@@ -104,7 +111,40 @@ func (e *Engine) leaseOne(ctx context.Context, tx store.Tx, part store.Part, cha
 	if err != nil {
 		return Leased{}, err
 	}
-	return Leased{Part: part, Prompt: e.renderPrompt(perf, part), Performance: perf, Inputs: inputs}, nil
+	model := ""
+	if scheduler.IsPrimary(part, part.Instrument) {
+		model = part.Model
+	}
+	return Leased{Part: part, Prompt: e.renderPrompt(perf, part), Model: model, Performance: perf, Inputs: inputs}, nil
+}
+
+// effectiveOffer drops instruments that are out of quota on this chair, and closes the offer when
+// the daily spend cap is reached
+func (e *Engine) effectiveOffer(ctx context.Context, tx store.Tx, now time.Time, offer scheduler.ChairOffer) (scheduler.ChairOffer, bool, error) {
+	if e.dailyCostMicros > 0 {
+		spent, err := tx.SpendSince(ctx, startOfDay(now))
+		if err != nil {
+			return offer, false, err
+		}
+		if spent.CostMicros >= e.dailyCostMicros {
+			e.log.Debug("daily spend cap reached, leasing nothing", "spent_micros", spent.CostMicros)
+			return offer, false, nil
+		}
+	}
+	exhausted, err := tx.ExhaustedInstruments(ctx, offer.ChairID, now)
+	if err != nil || len(exhausted) == 0 {
+		return offer, err == nil, err
+	}
+	offer.Instruments = slices.DeleteFunc(slices.Clone(offer.Instruments), func(name string) bool {
+		return slices.Contains(exhausted, name)
+	})
+	return offer, true, nil
+}
+
+// startOfDay is midnight UTC on now's day, when the daily cap resets
+func startOfDay(now time.Time) time.Time {
+	y, m, d := now.UTC().Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 // inputsFor picks the checkpoints a part starts from. A section that already succeeded once builds on

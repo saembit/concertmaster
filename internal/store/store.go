@@ -41,6 +41,12 @@ type Tx interface {
 
 	AppendJournal(ctx context.Context, e JournalEntry) error
 	UpsertChair(ctx context.Context, c Chair) error
+	// SetQuota marks an instrument on a chair as out of quota until the given time
+	SetQuota(ctx context.Context, chairID, instrument string, until time.Time) error
+	// ExhaustedInstruments lists the instruments on a chair still out of quota at now
+	ExhaustedInstruments(ctx context.Context, chairID string, now time.Time) ([]string, error)
+	// SpendSince sums usage recorded at or after since
+	SpendSince(ctx context.Context, since time.Time) (Usage, error)
 	// ListChairs returns every chair with its held part count, most recently seen first
 	ListChairs(ctx context.Context) ([]Chair, error)
 }

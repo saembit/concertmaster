@@ -15,30 +15,54 @@ type ChairOffer struct {
 	Instruments []string
 }
 
-// CanRun reports whether a chair with offer may run part: every required label present and the instrument installed
+// CanRun reports whether a chair with offer may run part: every required label present and one of
+// its instruments installed (with quota left, since exhausted ones are kept out of the offer)
 func CanRun(part store.Part, offer ChairOffer) bool {
-	if !slices.Contains(offer.Instruments, part.Instrument) {
-		return false
-	}
-	for _, label := range part.Labels {
-		if !slices.Contains(offer.Labels, label) {
-			return false
-		}
-	}
-	return true
+	_, isAvailable := Choose(part, offer)
+	return isAvailable
 }
 
-// Pick returns up to offer.FreeSlots parts from candidates the chair can run, keeping candidate order.
-// Candidates arrive already ordered by priority then age
+// Choose returns the first instrument of the part's chain the chair can run, if labels allow
+func Choose(part store.Part, offer ChairOffer) (string, bool) {
+	for _, label := range part.Labels {
+		if !slices.Contains(offer.Labels, label) {
+			return "", false
+		}
+	}
+	for _, name := range InstrumentsOf(part) {
+		if slices.Contains(offer.Instruments, name) {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// InstrumentsOf lists what a part may run with, primary first
+func InstrumentsOf(part store.Part) []string {
+	if len(part.Chain) > 0 {
+		return part.Chain
+	}
+	return []string{part.Instrument}
+}
+
+// IsPrimary reports whether name is the part's first choice
+func IsPrimary(part store.Part, name string) bool {
+	return InstrumentsOf(part)[0] == name
+}
+
+// Pick returns up to offer.FreeSlots parts from candidates the chair can run, keeping candidate order,
+// each with Instrument set to the one this chair will use. Candidates arrive ordered by priority then age
 func Pick(candidates []store.Part, offer ChairOffer) []store.Part {
 	if offer.FreeSlots <= 0 {
 		return nil
 	}
 	picked := make([]store.Part, 0, offer.FreeSlots)
 	for _, part := range candidates {
-		if !CanRun(part, offer) {
+		chosen, isAvailable := Choose(part, offer)
+		if !isAvailable {
 			continue
 		}
+		part.Instrument = chosen
 		picked = append(picked, part)
 		if len(picked) == offer.FreeSlots {
 			break

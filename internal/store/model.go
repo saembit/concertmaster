@@ -167,6 +167,12 @@ type Part struct {
 	// Checkpoint is the relay commit the part left; BaseSHA the one it started from
 	Checkpoint string
 	BaseSHA    string
+	// Chain lists every instrument the part may use, primary first, when the section has fallbacks;
+	// Instrument holds the one it was last leased with
+	Chain []string
+	// FailureSig fingerprints the latest failure; SigRepeats counts how many failures in a row shared it
+	FailureSig string
+	SigRepeats int
 	CreatedAt  time.Time
 	StartedAt  time.Time
 	EndedAt    time.Time

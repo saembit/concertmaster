@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/saembit/concertmaster/internal/store"
 )
@@ -58,4 +59,43 @@ func (t *tx) GetDiff(ctx context.Context, partID string, attempt int) (store.Dif
 	d.IsTruncated = isTruncated == 1
 	d.CreatedAt = fromMillis(created)
 	return d, nil
+}
+
+func (t *tx) SetQuota(ctx context.Context, chairID, instrument string, until time.Time) error {
+	_, err := t.tx.ExecContext(ctx, `INSERT INTO quota (chair_id, instrument, exhausted_until) VALUES (?, ?, ?)
+		ON CONFLICT(chair_id, instrument) DO UPDATE SET exhausted_until = excluded.exhausted_until`,
+		chairID, instrument, until.UnixMilli())
+	if err != nil {
+		return fmt.Errorf("set quota for %s on %s: %w", instrument, chairID, err)
+	}
+	return nil
+}
+
+func (t *tx) ExhaustedInstruments(ctx context.Context, chairID string, now time.Time) (out []string, err error) {
+	rows, err := t.tx.QueryContext(ctx, `SELECT instrument FROM quota WHERE chair_id = ? AND exhausted_until > ? ORDER BY instrument`,
+		chairID, now.UnixMilli())
+	if err != nil {
+		return nil, fmt.Errorf("exhausted instruments: %w", err)
+	}
+	defer closeRows(rows, &err)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("scan quota: %w", err)
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
+func (t *tx) SpendSince(ctx context.Context, since time.Time) (store.Usage, error) {
+	var u store.Usage
+	err := t.tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(tokens_in), 0), COALESCE(SUM(tokens_out), 0),
+		COALESCE(SUM(tokens_cache_read), 0), COALESCE(SUM(tokens_cache_write), 0), COALESCE(SUM(cost_micros), 0)
+		FROM usage_events WHERE at >= ?`, since.UnixMilli()).
+		Scan(&u.TokensIn, &u.TokensOut, &u.TokensCacheRead, &u.TokensCacheWrite, &u.CostMicros)
+	if err != nil {
+		return store.Usage{}, fmt.Errorf("spend since %s: %w", since, err)
+	}
+	return u, nil
 }

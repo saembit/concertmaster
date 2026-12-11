@@ -98,6 +98,7 @@ func validate(s Score) []string {
 		problems = append(problems, fmt.Sprintf("name %q must match %s", s.Name, namePattern))
 	}
 	problems = append(problems, validateWorkspace(s.Workspace)...)
+	problems = append(problems, validateBudget(s.Budget)...)
 	if len(s.Sections) == 0 {
 		return append(problems, "sections: at least one section is required")
 	}
@@ -172,6 +173,10 @@ func validateSection(i int, sec Section, index map[string]int) []string {
 		problems = append(problems, fmt.Sprintf("%s.instrument %q must match %s", at, sec.Instrument, instrumentPattern))
 	}
 	problems = append(problems, validateWork(at, sec)...)
+	problems = append(problems, validateFallback(at, sec)...)
+	if sec.Guard != nil && (sec.Guard.SameFailure < 0 || sec.Guard.SameFailure == 1) {
+		problems = append(problems, at+".guard.same_failure must be 0 (off) or at least 2")
+	}
 	if d, err := time.ParseDuration(sec.Timeout); err != nil || d <= 0 {
 		problems = append(problems, fmt.Sprintf("%s.timeout %q must be a positive duration like 10m", at, sec.Timeout))
 	}
@@ -297,4 +302,42 @@ func validateWorkspace(w *Workspace) []string {
 		problems = append(problems, fmt.Sprintf("workspace.ref %q must be a branch, tag or commit", w.Ref))
 	}
 	return problems
+}
+
+// validateFallback allows fallbacks only between prompt driven instruments, since a fallback runs
+// the same prompt; a shell command has nothing to fall back to
+func validateFallback(at string, sec Section) []string {
+	if len(sec.Fallback) == 0 {
+		return nil
+	}
+	if sec.Instrument == "shell" {
+		return []string{at + ".fallback: shell sections cannot fall back to another instrument"}
+	}
+	var problems []string
+	if len(sec.Fallback) > MaxFallbacks {
+		problems = append(problems, fmt.Sprintf("%s.fallback: at most %d instruments", at, MaxFallbacks))
+	}
+	seen := map[string]bool{sec.Instrument: true}
+	for _, name := range sec.Fallback {
+		switch {
+		case !instrumentPattern.MatchString(name):
+			problems = append(problems, fmt.Sprintf("%s.fallback: %q must match %s", at, name, instrumentPattern))
+		case name == "shell":
+			problems = append(problems, at+".fallback: shell cannot run a prompt")
+		case seen[name]:
+			problems = append(problems, fmt.Sprintf("%s.fallback: %q is listed twice", at, name))
+		}
+		seen[name] = true
+	}
+	return problems
+}
+
+func validateBudget(b *Budget) []string {
+	if b == nil {
+		return nil
+	}
+	if b.USD < 0 || b.Tokens < 0 || (b.USD == 0 && b.Tokens == 0) {
+		return []string{"budget: set usd, tokens or both, as positive numbers"}
+	}
+	return nil
 }

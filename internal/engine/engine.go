@@ -44,6 +44,8 @@ type Options struct {
 	Clock    clock.Clock
 	Logger   *slog.Logger
 	LeaseTTL time.Duration
+	// DailyUSD stops all leasing once the day's recorded spend (UTC) reaches it; 0 means no cap
+	DailyUSD float64
 }
 
 // Engine runs performances over a store
@@ -53,11 +55,16 @@ type Engine struct {
 	log      *slog.Logger
 	leaseTTL time.Duration
 	queue    *broadcast
+	// dailyCostMicros is DailyUSD in the micro dollars usage is recorded in
+	dailyCostMicros int64
 }
 
 // New returns an Engine with defaults filled in
 func New(opts Options) *Engine {
-	e := &Engine{store: opts.Store, clock: opts.Clock, log: opts.Logger, leaseTTL: opts.LeaseTTL, queue: newBroadcast()}
+	e := &Engine{
+		store: opts.Store, clock: opts.Clock, log: opts.Logger, leaseTTL: opts.LeaseTTL, queue: newBroadcast(),
+		dailyCostMicros: int64(max(opts.DailyUSD, 0) * 1e6),
+	}
 	if e.clock == nil {
 		e.clock = clock.Real{}
 	}

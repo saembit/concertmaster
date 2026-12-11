@@ -117,8 +117,13 @@ func (e *Engine) createPerformance(ctx context.Context, tx store.Tx, plan score.
 // newPart builds the queued part for one section of a performance
 func (e *Engine) newPart(perf store.Performance, sec score.Section, trigger string) store.Part {
 	labels := slices.DeleteFunc(slices.Clone(sec.Chair.Labels), func(l string) bool { return l == AnyLabel })
+	var chain []string
+	if len(sec.Fallback) > 0 {
+		chain = append([]string{sec.Instrument}, sec.Fallback...)
+	}
 	return store.Part{
-		ID: ids.New(ids.PartPrefix), PerformanceID: perf.ID, Section: sec.Name, Attempt: 1,
+		Chain: chain,
+		ID:    ids.New(ids.PartPrefix), PerformanceID: perf.ID, Section: sec.Name, Attempt: 1,
 		MaxAttempts: sec.MaxAttempts, State: store.PartQueued, Instrument: sec.Instrument, Run: sec.Run,
 		Prompt: sec.Prompt, Model: sec.Model, Permissions: sec.Permissions, Env: sec.Env, Labels: labels, TimeoutSeconds: int64(score.TimeoutOf(sec).Seconds()),
 		Priority: perf.Priority, Trigger: trigger, CreatedAt: e.clock.Now(),

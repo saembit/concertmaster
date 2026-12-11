@@ -166,6 +166,30 @@ Done when: `cm dev` runs a server plus a local chair, `cm perform examples/score
   - With the relay on, every part runs in a workspace, so a chair without git fails parts (as an infra failure) even for scores with no `workspace`.
 - Coverage across packages: 84% (`make cover`)
 
+## M4: Unattended
+
+### Failover, quota, budgets, guards
+- [x] M4.1 `fallback: [claude-code]` on agent sections; the lease picks the first instrument in the chain the chair has with quota left, and the section's model only goes to the primary
+- [x] M4.2 Quota per chair and instrument: a rate limit marks the pair exhausted until the hint or backoff, so other chairs and fallbacks keep going
+- [x] M4.3 `budget: { usd, tokens }` per performance, checked after every run; crossing it stops active parts and fails the performance (`budget.exceeded` in the journal)
+- [x] M4.4 `--daily-usd` on the server: no leases once the day's recorded spend (UTC) reaches it
+- [x] M4.5 Thrash guard: failure signature over the normalized output tail; `guard: { same_failure: N }` (default 3, 0 off) stops retries and loops, counted across a section's parts; `guard.tripped` in the journal
+- [ ] M4.6 Oscillation (diff hash repeats) and no progress (tokens without a new diff) guards
+- [ ] M4.7 Escalation ladder on a trip (tier up, switch instrument, fermata)
+
+### Sandbox
+- [ ] M4.8 `sandbox: { image, network: deny|open }` on shell sections, run with Docker (or Podman), hardened
+- [ ] M4.9 Chairs advertise a `docker` label when the daemon answers
+
+### Cues
+- [ ] M4.10 Stored scores per project (`cm score apply`) with `cues:`
+- [ ] M4.11 Cron cue
+- [ ] M4.12 Generic webhook cue, HMAC-SHA256 with timestamp tolerance
+- [ ] M4.13 GitHub issue label cue; issue text arrives as an untrusted param
+
+### Output
+- [ ] M4.14 `output: { github_pr: ... }`: push the last checkpoint as a branch and open a PR
+
 ## Deferred from M0/M1 on purpose
 - `sqlc`: hand-written SQL behind `Store` until the query count justifies it (it also needs cgo for its parser)
 - mTLS and enrollment tokens: v1
