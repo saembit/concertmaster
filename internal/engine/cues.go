@@ -44,6 +44,10 @@ func (e *Engine) Register(ctx context.Context, project string, source []byte) (s
 		if err := tx.PutScore(ctx, plan.Hash, plan.Score.Name, string(source), now); err != nil {
 			return err
 		}
+		prevCues, err := registeredCues(ctx, tx, project, plan.Score.Name)
+		if err != nil {
+			return err
+		}
 		reg, err = registrationFor(ctx, tx, project, plan, string(source), now)
 		if err != nil {
 			return err
@@ -51,7 +55,7 @@ func (e *Engine) Register(ctx context.Context, project string, source []byte) (s
 		if err := tx.PutRegistration(ctx, reg); err != nil {
 			return err
 		}
-		if err := e.startCronClocks(ctx, tx, reg, plan.Score.Cues, now); err != nil {
+		if err := startCronClocks(ctx, tx, reg, plan.Score.Cues, prevCues, now); err != nil {
 			return err
 		}
 		return e.journal(ctx, tx, ActorOperator, "score", project+"/"+reg.Name, "score.registered", map[string]any{"hash": plan.Hash})
@@ -78,24 +82,39 @@ func registrationFor(ctx context.Context, tx store.Tx, project string, plan scor
 	return reg, nil
 }
 
-// startCronClocks makes a new cron cue count from now, so registering never fires a backlog
-func (e *Engine) startCronClocks(ctx context.Context, tx store.Tx, reg store.Registration, cues []score.Cue, now time.Time) error {
+// startCronClocks makes a new or changed cron cue count from now, so registering never fires a
+// backlog; a cue whose spec is unchanged from the previous registration keeps its clock
+func startCronClocks(ctx context.Context, tx store.Tx, reg store.Registration, cues, prevCues []score.Cue, now time.Time) error {
 	for i, c := range cues {
 		if c.Kind() != score.CueCron {
 			continue
 		}
-		ref := CueRef(reg, i)
-		last, err := tx.CueFiredAt(ctx, ref)
-		if err != nil {
-			return err
+		isUnchanged := i < len(prevCues) && prevCues[i].Kind() == score.CueCron && prevCues[i].Cron == c.Cron
+		if isUnchanged {
+			continue
 		}
-		if last.IsZero() {
-			if err := tx.SetCueFiredAt(ctx, ref, now); err != nil {
-				return err
-			}
+		if err := tx.SetCueFiredAt(ctx, CueRef(reg, i), now); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// registeredCues returns the cues of the score registered now under project/name, none if unregistered
+func registeredCues(ctx context.Context, tx store.Tx, project, name string) ([]score.Cue, error) {
+	prev, err := tx.GetRegistration(ctx, project, name)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	plan, err := score.Compile([]byte(prev.Source))
+	if err != nil {
+		// A source that no longer compiles counts as changed everywhere
+		return nil, nil //nolint:nilerr
+	}
+	return plan.Score.Cues, nil
 }
 
 // CueRef names cue i of a registered score
@@ -147,6 +166,8 @@ type CronFire struct {
 	Registration store.Registration
 	Cue          score.Cue
 	Ref          string
+	// Previous is the clock before this claim, for ReleaseCron
+	Previous time.Time
 	// ScheduledAt is the newest due time; a backlog after downtime fires once, for this time
 	ScheduledAt time.Time
 }
@@ -206,11 +227,12 @@ func (e *Engine) claimCron(ctx context.Context, reg store.Registration, c score.
 		if err != nil {
 			return err
 		}
+		fire.Previous = last
 		// After long downtime only the newest due time matters, so skip the walk through the gap
 		if floor := now.Add(-maxCronCatchUp); last.Before(floor) {
 			last = floor
 		}
-		for next := schedule.Next(last); !next.After(now); next = schedule.Next(next) {
+		for next := schedule.Next(last); !next.IsZero() && !next.After(now); next = schedule.Next(next) {
 			fire.ScheduledAt = next
 		}
 		if fire.ScheduledAt.IsZero() {
@@ -230,4 +252,16 @@ func (e *Engine) claimCron(ctx context.Context, reg store.Registration, c score.
 		return nil
 	})
 	return fire, isDue, err
+}
+
+// ReleaseCron gives back a claimed tick whose performance never started, so the next check fires it
+// again; a clock that moved on since the claim is left alone
+func (e *Engine) ReleaseCron(ctx context.Context, fire CronFire) error {
+	return e.store.WithTx(ctx, func(tx store.Tx) error {
+		current, err := tx.CueFiredAt(ctx, fire.Ref)
+		if err != nil || !current.Equal(fire.ScheduledAt) {
+			return err
+		}
+		return tx.SetCueFiredAt(ctx, fire.Ref, fire.Previous)
+	})
 }

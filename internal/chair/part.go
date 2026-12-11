@@ -109,12 +109,17 @@ type outcome struct {
 }
 
 // failureClassOf names chair side failures the server treats differently from a crash
+// classRuntime is a container runtime failure, the platform's like a workspace one
+const classRuntime = "runtime"
+
 func failureClassOf(err error) string {
 	switch {
 	case errors.Is(err, errMergeConflict):
 		return classMergeConflict
 	case errors.Is(err, errWorkspace):
 		return classWorkspace
+	case errors.Is(err, instrument.ErrRuntime):
+		return classRuntime
 	default:
 		return ""
 	}

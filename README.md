@@ -134,6 +134,19 @@ cm server --github-webhook-secret "$SECRET"    # then point a GitHub issues webh
 cm perform triage --project web                # or run it by hand
 ```
 
+Add an output and a run that succeeds becomes a pull request:
+
+```yaml
+output:
+  github_pr:
+    repo: you/your-repo
+    title: "fix: {{ .Params.issue_title }}"
+    body: "Closes #{{ .Params.issue_number }}"
+    draft: true
+```
+
+The server pushes the last section's result to `cm/<performance>` and opens the PR with `--github-token` (a fine grained token limited to the repos you mean). `cm get <id>` shows the link.
+
 A cron cue skips a tick while its last run is still going, and a webhook `key` or a GitHub redelivery never starts the same work twice. Issue text is written by whoever opened the issue, so treat it as untrusted in prompts.
 
 ### Across machines

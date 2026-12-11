@@ -242,3 +242,51 @@ sections:
 		}
 	}
 }
+
+func TestOutputValidation(t *testing.T) {
+	good := `
+name: fix
+workspace: {repo: https://github.com/saembit/x.git, ref: develop}
+output:
+  github_pr: {repo: saembit/x, title: "fix: {{ .Params.issue_title }}"}
+sections:
+  - {name: code, instrument: shell, run: ls}
+  - {name: test, instrument: shell, run: ls, needs: [code]}
+`
+	s, err := Parse([]byte(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := s.Output.GitHubPR
+	if pr.From != "test" || pr.Base != "develop" {
+		t.Fatalf("defaults %+v", pr)
+	}
+	title, err := PRText(pr.Title, s.Name, "perf_1", map[string]string{"issue_title": "crash"})
+	if err != nil || title != "fix: crash" {
+		t.Fatalf("title %q %v", title, err)
+	}
+	bad := map[string]string{
+		"no workspace": "output: {github_pr: {repo: a/b}}",
+		"bad repo":     "workspace: {repo: x}\noutput: {github_pr: {repo: nope}}",
+		"bad from":     "workspace: {repo: x}\noutput: {github_pr: {repo: a/b, from: ghost}}",
+		"bad base":     "workspace: {repo: x}\noutput: {github_pr: {repo: a/b, base: '-x'}}",
+		"bad title":    "workspace: {repo: x}\noutput: {github_pr: {repo: a/b, title: '{{ .Nope '}}",
+		"empty":        "workspace: {repo: x}\noutput: {}",
+	}
+	for name, body := range bad {
+		if _, err := Parse([]byte("name: a\n" + body + "\nsections:\n  - {name: x, instrument: shell, run: ls}\n")); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestCronSpecsAreStrict(t *testing.T) {
+	for _, spec := range []string{"0 0 30 2 *", "@every 1s", "TZ=Asia/Tokyo 0 3 * * *", "CRON_TZ=UTC 0 3 * * *", "* * * * * *"} {
+		if _, err := ParseCron(spec); err == nil {
+			t.Errorf("%q accepted", spec)
+		}
+	}
+	if _, err := ParseCron("*/15 9-17 * * 1-5"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -148,3 +148,17 @@ func planFor(ctx context.Context, tx store.Tx, perf store.Performance) (score.Pl
 	}
 	return score.Compile([]byte(source))
 }
+
+// PerformanceByKey finds the performance an idempotency key already started
+func (e *Engine) PerformanceByKey(ctx context.Context, key string) (store.Performance, bool, error) {
+	var (
+		perf    store.Performance
+		isFound bool
+	)
+	err := e.store.WithTx(ctx, func(tx store.Tx) error {
+		var err error
+		perf, isFound, err = findByKey(ctx, tx, key)
+		return err
+	})
+	return perf, isFound, err
+}

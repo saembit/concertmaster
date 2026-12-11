@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"github.com/robfig/cron/v3"
 	"regexp"
+	"slices"
 	"strings"
+	"text/template"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -78,6 +80,9 @@ func applyDefaults(s *Score) {
 	if s.Workspace != nil && s.Workspace.Ref == "" {
 		s.Workspace.Ref = DefaultWorkspaceRef
 	}
+	if s.Output != nil && s.Output.GitHubPR != nil {
+		applyPRDefaults(s, s.Output.GitHubPR)
+	}
 	for i := range s.Sections {
 		sec := &s.Sections[i]
 		if sec.Timeout == "" {
@@ -106,6 +111,7 @@ func validate(s Score) []string {
 	problems = append(problems, validateWorkspace(s.Workspace)...)
 	problems = append(problems, validateBudget(s.Budget)...)
 	problems = append(problems, validateCues(s.Cues)...)
+	problems = append(problems, validateOutput(s)...)
 	if len(s.Sections) == 0 {
 		return append(problems, "sections: at least one section is required")
 	}
@@ -182,6 +188,11 @@ func validateSection(i int, sec Section, index map[string]int) []string {
 	problems = append(problems, validateWork(at, sec)...)
 	problems = append(problems, validateFallback(at, sec)...)
 	problems = append(problems, validateSandbox(at, sec)...)
+	for key := range sec.Env {
+		if !envKeyPattern.MatchString(key) {
+			problems = append(problems, fmt.Sprintf("%s.env key %q must match %s", at, key, envKeyPattern))
+		}
+	}
 	if limit, isSet := SameFailureLimit(sec); isSet && (limit < 0 || limit == 1) {
 		problems = append(problems, at+".guard.same_failure must be 0 (off) or at least 2")
 	}
@@ -436,5 +447,88 @@ func validateCue(at string, c Cue) []string {
 
 // ParseCron reads a standard five field schedule
 func ParseCron(spec string) (cron.Schedule, error) {
-	return cron.ParseStandard(spec)
+	if strings.Contains(spec, "TZ=") {
+		return nil, errors.New("cron cues run in UTC; drop the TZ= prefix")
+	}
+	schedule, err := cronParser.Parse(spec)
+	if err != nil {
+		return nil, err
+	}
+	// A spec like "0 0 30 2 *" parses but never comes due
+	if schedule.Next(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)).IsZero() {
+		return nil, errors.New("this schedule never comes due")
+	}
+	return schedule, nil
+}
+
+// cronParser takes plain five field specs only, no @every or other descriptors
+var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+
+// DefaultPRTitle is used when a github_pr output names no title
+const DefaultPRTitle = "{{ .Score }}: {{ .Performance }}"
+
+func applyPRDefaults(s *Score, pr *GitHubPR) {
+	if pr.From == "" && len(s.Sections) > 0 {
+		pr.From = s.Sections[len(s.Sections)-1].Name
+	}
+	if pr.Base == "" {
+		pr.Base = "main"
+		if s.Workspace != nil && s.Workspace.Ref != DefaultWorkspaceRef {
+			pr.Base = s.Workspace.Ref
+		}
+	}
+	if pr.Title == "" {
+		pr.Title = DefaultPRTitle
+	}
+}
+
+func validateOutput(s Score) []string {
+	if s.Output == nil {
+		return nil
+	}
+	pr := s.Output.GitHubPR
+	if pr == nil {
+		return []string{"output: set github_pr"}
+	}
+	var problems []string
+	if s.Workspace == nil {
+		problems = append(problems, "output.github_pr needs a workspace, so the PR shares history with its base")
+	}
+	if !repoPattern.MatchString(pr.Repo) {
+		problems = append(problems, fmt.Sprintf("output.github_pr.repo %q must look like owner/name", pr.Repo))
+	}
+	if !refPattern.MatchString(pr.Base) || strings.Contains(pr.Base, "..") {
+		problems = append(problems, fmt.Sprintf("output.github_pr.base %q must be a branch name", pr.Base))
+	}
+	if !slices.ContainsFunc(s.Sections, func(sec Section) bool { return sec.Name == pr.From }) {
+		problems = append(problems, fmt.Sprintf("output.github_pr.from: unknown section %q", pr.From))
+	}
+	for name, text := range map[string]string{"title": pr.Title, "body": pr.Body} {
+		if _, err := template.New(name).Option("missingkey=zero").Parse(text); err != nil {
+			problems = append(problems, fmt.Sprintf("output.github_pr.%s: %v", name, err))
+		}
+	}
+	return problems
+}
+
+// PRText fills a github_pr title or body template
+func PRText(text, scoreName, performanceID string, params map[string]string) (string, error) {
+	tmpl, err := template.New("pr").Option("missingkey=zero").Parse(text)
+	if err != nil {
+		return "", err
+	}
+	var out strings.Builder
+	data := map[string]any{"Score": scoreName, "Performance": performanceID, "Params": params}
+	if err := tmpl.Execute(&out, data); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
+// envKeyPattern is a portable environment variable name
+var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+
+// IsName reports whether s is a valid score or section name
+func IsName(s string) bool {
+	return namePattern.MatchString(s)
 }

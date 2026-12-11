@@ -89,3 +89,47 @@ func TestCronCatchesUpOnceAndSkipsOverlap(t *testing.T) {
 		t.Fatal("fired while the previous run was still going")
 	}
 }
+
+func TestReRegisterAfterRemoveFiresNoBacklog(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.eng.Register(h.ctx, "default", []byte(cronScore)); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.eng.Unregister(h.ctx, "default", "nightly"); err != nil {
+		t.Fatal(err)
+	}
+	h.clock.Advance(7 * 24 * time.Hour)
+	if _, err := h.eng.Register(h.ctx, "default", []byte(cronScore)); err != nil {
+		t.Fatal(err)
+	}
+	if fires := h.dueCrons(); len(fires) != 0 {
+		t.Fatalf("re-register fired a backlog: %d", len(fires))
+	}
+	// A changed spec counts from the change too
+	h.clock.Advance(20 * time.Hour)
+	if _, err := h.eng.Register(h.ctx, "default", []byte(strings.Replace(cronScore, "0 3 * * *", "0 4 * * *", 1))); err != nil {
+		t.Fatal(err)
+	}
+	if fires := h.dueCrons(); len(fires) != 0 {
+		t.Fatalf("changed spec fired a backlog: %d", len(fires))
+	}
+}
+
+func TestReleasedCronFiresAgain(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.eng.Register(h.ctx, "default", []byte(cronScore)); err != nil {
+		t.Fatal(err)
+	}
+	h.clock.Advance(16 * time.Hour)
+	fires := h.dueCrons()
+	if len(fires) != 1 {
+		t.Fatalf("fires %d", len(fires))
+	}
+	if err := h.eng.ReleaseCron(h.ctx, fires[0]); err != nil {
+		t.Fatal(err)
+	}
+	again := h.dueCrons()
+	if len(again) != 1 || !again[0].ScheduledAt.Equal(fires[0].ScheduledAt) {
+		t.Fatalf("after release %+v", again)
+	}
+}

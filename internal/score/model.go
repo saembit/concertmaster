@@ -34,7 +34,26 @@ type Score struct {
 	Workspace *Workspace `yaml:"workspace,omitempty" json:"workspace,omitempty"`
 	Budget    *Budget    `yaml:"budget,omitempty" json:"budget,omitempty"`
 	Cues      []Cue      `yaml:"cues,omitempty" json:"cues,omitempty"`
+	Output    *Output    `yaml:"output,omitempty" json:"output,omitempty"`
 	Sections  []Section  `yaml:"sections" json:"sections"`
+}
+
+// Output delivers a succeeded performance's result
+type Output struct {
+	GitHubPR *GitHubPR `yaml:"github_pr,omitempty" json:"github_pr,omitempty"`
+}
+
+// GitHubPR pushes a section's checkpoint to a branch and opens a pull request for it
+type GitHubPR struct {
+	Repo string `yaml:"repo" json:"repo"`
+	// Base is the branch the PR targets; the workspace ref when that is a branch, else main
+	Base string `yaml:"base,omitempty" json:"base,omitempty"`
+	// From is the section whose result goes in the PR; the last section when empty
+	From string `yaml:"from,omitempty" json:"from,omitempty"`
+	// Title and Body are templates over {{ .Params.name }} and {{ .Performance }}
+	Title string `yaml:"title,omitempty" json:"title,omitempty"`
+	Body  string `yaml:"body,omitempty" json:"body,omitempty"`
+	Draft bool   `yaml:"draft,omitempty" json:"draft,omitempty"`
 }
 
 // Cue starts performances of a registered score on its own; exactly one kind is set

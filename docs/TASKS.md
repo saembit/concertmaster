@@ -183,12 +183,12 @@ Done when: `cm dev` runs a server plus a local chair, `cm perform examples/score
 
 ### Cues
 - [x] M4.10 Registered scores per project: `cm score apply|list|remove`, `cm perform <name>`; a webhook secret is generated once and kept across re-applies
-- [x] M4.11 Cron cue (five fields, UTC): checked every 30s, counts from registration, fires once for the newest due time after downtime (48h look back), skips while the cue's last run is still going; idempotency key per scheduled time
+- [x] M4.11 Cron cue (plain five fields, UTC; `@every`, `TZ=` and specs that never come due are refused): checked every 30s, counts from registration, fires once for the newest due time after downtime (48h look back), skips while the cue's last run is still going; idempotency key per scheduled time
 - [x] M4.12 Webhook cue at `POST /hooks/<project>/<score>`: HMAC-SHA256 over `<unix seconds>.<body>`, 5 minute window, `{"params": {}, "key": ""}` body, the key makes retries idempotent
 - [x] M4.13 GitHub issue cue at `POST /hooks/github` (`--github-webhook-secret`): `issues` opened or labeled with the cue's label in its repo; `issue_title`, `issue_body`, `issue_number`, `issue_url` and `repo` params; redeliveries start nothing new; starts run after the answer since GitHub waits only 10s
 
 ### Output
-- [ ] M4.14 `output: { github_pr: ... }`: push the last checkpoint as a branch and open a PR
+- [x] M4.14 `output: { github_pr: {repo, base, from, title, body, draft} }`: once the performance succeeds the server pushes the `from` section's checkpoint to `cm/<performance>` and opens a PR (`--github-token`); failures back off from 30s doubling to 1h, 10 attempts; a retry finds a PR an earlier attempt opened; `cm get` shows the URL
 
 ## Notes from M4 so far
 
@@ -206,7 +206,11 @@ Done when: `cm dev` runs a server plus a local chair, `cm perform examples/score
   - Sandboxes bind mount the worktree, so the container runtime must be on the chair itself (no remote `DOCKER_HOST`).
   - Agents cannot run inside a sandbox yet.
   - Issue title and body are untrusted text that lands in prompts; sections that read them should run read_only or sandboxed until per part credentials land.
-  - A cue start that fails (workspace unreachable) is logged, not retried; the next cron tick or a redelivery tries again.
+  - A cron tick whose start fails (workspace unreachable, server stopping) is handed back and fires again at the next check; a GitHub event whose start fails is logged, and a redelivery from GitHub's webhook page starts it.
+  - Background starts are capped at 16; a GitHub hook past the cap answers 503 so GitHub can redeliver.
+  - Webhook calls without a `key` dedupe on their signature, so a captured call cannot be replayed into new runs.
+  - The GitHub token is the server's, so any score an operator applies can open PRs on any repo that token reaches; scope the token (fine grained, chosen repos) until per project credentials land.
+  - PR branches are never deleted by the server; GitHub's "delete branch on merge" covers merged ones.
 
 ## Deferred from M0/M1 on purpose
 - `sqlc`: hand-written SQL behind `Store` until the query count justifies it (it also needs cgo for its parser)

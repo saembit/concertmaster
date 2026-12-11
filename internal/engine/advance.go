@@ -109,6 +109,16 @@ func (e *Engine) endPerformance(ctx context.Context, tx store.Tx, perf store.Per
 	from := perf.State
 	perf.State = next
 	perf.EndedAt = e.clock.Now()
+	if next == store.PerformanceSucceeded {
+		plan, err := planFor(ctx, tx, perf)
+		if err != nil {
+			return err
+		}
+		if plan.Score.Output != nil {
+			// The server's output loop picks it up and opens the pull request
+			perf.Output.State = store.OutputPending
+		}
+	}
 	if err := tx.UpdatePerformance(ctx, perf, from); err != nil {
 		return fmt.Errorf("end performance %s: %w", perf.ID, err)
 	}

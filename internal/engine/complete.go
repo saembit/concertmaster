@@ -69,7 +69,7 @@ type Completion struct {
 }
 
 // Chair side failure classes the engine accepts
-var chairFailureClasses = map[string]bool{"merge_conflict": true, "workspace": true}
+var chairFailureClasses = map[string]bool{"merge_conflict": true, "workspace": true, "runtime": true}
 
 type attemptFailure struct {
 	class       string
@@ -146,9 +146,9 @@ func (e *Engine) applyCompletion(ctx context.Context, tx store.Tx, part store.Pa
 			class = c.FailureClass
 		}
 		// Merging the same inputs again conflicts the same way, so a conflict is not retried; a
-		// workspace failure is the platform's (relay down, git missing) and uses the infra budget
+		// workspace or container runtime failure is the platform's and uses the infra budget
 		isRetryable := class != "merge_conflict"
-		isInfra := class == "workspace"
+		isInfra := class == "workspace" || class == "runtime"
 		failure := attemptFailure{class: class, isRetryable: isRetryable, isInfra: isInfra, exitCode: c.ExitCode, outputTail: outputTail}
 		return e.failAttempt(ctx, tx, part, failure)
 	}

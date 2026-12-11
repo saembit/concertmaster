@@ -5,6 +5,7 @@ package instrument
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -26,6 +27,8 @@ type Shell struct {
 	TerminateWait time.Duration
 	// Runtime is the docker or podman binary for sandboxed parts; empty refuses them
 	Runtime string
+	// Owner labels this chair's containers, so a chair clears only its own leftovers
+	Owner string
 }
 
 // Name returns "shell"
@@ -66,6 +69,10 @@ func (s Shell) Run(ctx context.Context, req RunRequest) (Result, error) {
 	}
 	result := Result{Output: output.String(), Duration: time.Since(started), ExitCode: exitCode(cmd)}
 	result.Reason = classify(ctx, runCtx, cmd, runErr)
+	if req.Sandbox != nil && result.ExitCode == runtimeExitCode && result.Reason == ReasonFailed {
+		// 125 is the runtime failing before the command ran: no image, a bad flag, the daemon down
+		return result, fmt.Errorf("%w: %s", ErrRuntime, lastLine(result.Output))
+	}
 	if result.Reason == ReasonCrashed && cmd.ProcessState == nil {
 		// The process never started, which is a setup error rather than a run outcome
 		return result, runErr
@@ -84,7 +91,10 @@ func (s Shell) command(ctx context.Context, req RunRequest) (*exec.Cmd, error) {
 	if s.Runtime == "" {
 		return nil, errors.New("shell: this part wants a sandbox and this chair has no container runtime")
 	}
-	cmd := exec.CommandContext(ctx, s.Runtime, sandboxArgs(req)...)
+	if strings.ContainsAny(req.Workdir, ",\n") {
+		return nil, fmt.Errorf("%w: work dir %q holds a comma or newline, which a bind mount cannot take", ErrRuntime, req.Workdir)
+	}
+	cmd := exec.CommandContext(ctx, s.Runtime, sandboxArgs(req, s.Owner)...)
 	cmd.Dir = req.Workdir
 	// The runtime client itself gets the chair's env minus secrets; the container gets only the section's
 	cmd.Env = mergeEnv(nil)

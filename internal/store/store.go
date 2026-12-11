@@ -23,6 +23,10 @@ type Tx interface {
 	ActivePerformanceIDs(ctx context.Context) ([]string, error)
 	// UpdatePerformance writes p when the stored state equals from, else ErrConflict
 	UpdatePerformance(ctx context.Context, p Performance, from PerformanceState) error
+	// SetOutput records how delivering a performance's output went
+	SetOutput(ctx context.Context, performanceID string, out Output) error
+	// PendingOutputs lists ids of performances whose output is due for delivery at now, oldest first
+	PendingOutputs(ctx context.Context, now time.Time, limit int) ([]string, error)
 
 	InsertPart(ctx context.Context, p Part) error
 	GetPart(ctx context.Context, id string) (Part, error)

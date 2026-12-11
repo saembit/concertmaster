@@ -5,12 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
+	"syscall"
 	"time"
 
 	"connectrpc.com/connect"
 	cmv1 "github.com/saembit/concertmaster/gen/concertmaster/v1"
 	"github.com/saembit/concertmaster/gen/concertmaster/v1/cmv1connect"
+	"github.com/saembit/concertmaster/internal/score"
 	"github.com/spf13/cobra"
 )
 
@@ -125,12 +126,10 @@ func fillScore(req *cmv1.PerformRequest, arg string) error {
 		req.ScoreYaml = string(source)
 		return nil
 	}
-	if errors.Is(err, os.ErrNotExist) && registeredName.MatchString(arg) {
+	isMissing := errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.EISDIR)
+	if isMissing && score.IsName(arg) {
 		req.ScoreName = arg
 		return nil
 	}
 	return fmt.Errorf("read score: %w", err)
 }
-
-// registeredName is what a registered score's name looks like, as opposed to a path
-var registeredName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)

@@ -4,6 +4,7 @@ package instrument
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -42,19 +43,19 @@ func containerName(req RunRequest) string {
 // sandboxArgs builds the docker run line. The container sees the workdir at /work and the section's
 // env, nothing else from the chair: no chair env, no network unless asked, no capabilities, and the
 // chair's own uid so files it writes stay the chair's
-func sandboxArgs(req RunRequest) []string {
+func sandboxArgs(req RunRequest, owner string) []string {
 	sb := req.Sandbox
 	network := "none"
 	if sb.Network == NetworkOpen {
 		network = "bridge"
 	}
 	args := []string{
-		"run", "--rm", "--init", "--name", containerName(req),
+		"run", "--rm", "--init", "--name", containerName(req), "--label", OwnerLabel + "=" + owner,
 		"--network", network,
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--pids-limit", strconv.Itoa(sandboxPidsLimit),
-		"--volume", req.Workdir + ":" + sandboxWorkdir, "--workdir", sandboxWorkdir,
+		"--mount", "type=bind,src=" + req.Workdir + ",dst=" + sandboxWorkdir, "--workdir", sandboxWorkdir,
 		"--env", "HOME=/tmp",
 	}
 	if sb.Memory != "" {
@@ -92,10 +93,11 @@ func RuntimeWorks(ctx context.Context, runtime string) bool {
 
 // RemoveLeftovers force removes sandbox containers a crashed chair left running; call it before
 // any part starts
-func RemoveLeftovers(ctx context.Context, runtime string) error {
+func RemoveLeftovers(ctx context.Context, runtime, owner string) error {
 	ctx, cancel := context.WithTimeout(ctx, removeTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, runtime, "ps", "--all", "--quiet", "--filter", "name=^"+ContainerPrefix+"part_").Output()
+	filter := "label=" + OwnerLabel + "=" + owner
+	out, err := exec.CommandContext(ctx, runtime, "ps", "--all", "--quiet", "--filter", filter).Output()
 	if err != nil {
 		return fmt.Errorf("list leftover containers: %w", err)
 	}
@@ -108,4 +110,18 @@ func RemoveLeftovers(ctx context.Context, runtime string) error {
 		return fmt.Errorf("remove leftover containers: %w", err)
 	}
 	return nil
+}
+
+// OwnerLabel marks which chair started a sandbox container
+const OwnerLabel = "cm.chair"
+
+// runtimeExitCode is what docker and podman exit with when they fail before running the command
+const runtimeExitCode = 125
+
+// ErrRuntime is the container runtime failing, not the section's command
+var ErrRuntime = errors.New("container runtime failed")
+
+func lastLine(output string) string {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	return lines[len(lines)-1]
 }

@@ -54,7 +54,8 @@ func toPerformance(p store.Performance, parts []store.Part) *cmv1.Performance {
 		Id: p.ID, Project: p.Project, ScoreName: p.ScoreName, ScoreHash: p.ScoreHash,
 		State: performanceStates[p.State], Priority: convert.Int32(p.Priority), CueKind: p.CueKind,
 		CreatedAt: timestamp(p.CreatedAt), StartedAt: timestamp(p.StartedAt), EndedAt: timestamp(p.EndedAt),
-		Params: p.Params, WorkspaceRepo: p.WorkspaceRepo, WorkspaceRef: p.WorkspaceRef,
+		Params: p.Params, WorkspaceRepo: p.WorkspaceRepo, WorkspaceRef: p.WorkspaceRef, CueRef: p.CueRef,
+		OutputState: p.Output.State, OutputUrl: p.Output.URL, OutputError: p.Output.Error,
 	}
 	var total store.Usage
 	for _, part := range parts {

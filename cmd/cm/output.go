@@ -61,6 +61,9 @@ func printPerformanceTable(w io.Writer, perfs []*cmv1.Performance) error {
 func printPerformanceDetail(w io.Writer, p *cmv1.Performance) error {
 	header := fmt.Sprintf("Performance %s\n  project  %s\n  score    %s (%s)\n  state    %s\n  created  %s\n  usage    %s\n\n",
 		p.Id, p.Project, p.ScoreName, shortHash(p.ScoreHash), perfState(p.State), ago(p.CreatedAt), usageSummary(p.Usage))
+	if p.OutputState != "" {
+		header = strings.TrimSuffix(header, "\n") + fmt.Sprintf("  output   %s %s\n\n", p.OutputState, outputDetail(p))
+	}
 	if _, err := io.WriteString(w, header); err != nil {
 		return err
 	}
@@ -134,4 +137,11 @@ func diffMark(hasDiff bool) string {
 		return "yes"
 	}
 	return "-"
+}
+
+func outputDetail(p *cmv1.Performance) string {
+	if p.OutputUrl != "" {
+		return p.OutputUrl
+	}
+	return p.OutputError
 }

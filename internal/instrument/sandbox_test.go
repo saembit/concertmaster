@@ -4,6 +4,7 @@ package instrument
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,10 +20,10 @@ func TestSandboxArgsAreLockedDown(t *testing.T) {
 		Env:     map[string]string{"GOFLAGS": "-mod=mod", "CM_CHAIR_TOKEN": "leak"},
 		Sandbox: &Sandbox{Image: "golang:1.26", Network: NetworkDeny, Memory: "2g", CPUs: 1.5},
 	}
-	args := sandboxArgs(req)
+	args := sandboxArgs(req, "chair_a")
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
-		"--network none", "--cap-drop ALL", "no-new-privileges", "--name cm-part_abc-3", "/w:/work",
+		"--network none", "--cap-drop ALL", "no-new-privileges", "--name cm-part_abc-3", "type=bind,src=/w,dst=/work", "--label cm.chair=chair_a",
 		"--memory 2g", "--cpus 1.5", "--env GOFLAGS=-mod=mod", "-- golang:1.26 /bin/sh -c make test",
 	} {
 		if !strings.Contains(joined, want) {
@@ -33,7 +34,7 @@ func TestSandboxArgsAreLockedDown(t *testing.T) {
 		t.Fatal("chair token passed into the container")
 	}
 	req.Sandbox.Network = NetworkOpen
-	if !slices.Contains(sandboxArgs(req), "bridge") {
+	if !slices.Contains(sandboxArgs(req, "chair_a"), "bridge") {
 		t.Fatal("open network not bridged")
 	}
 }
@@ -96,5 +97,38 @@ func TestSandboxTimeoutRemovesContainer(t *testing.T) {
 	out, _ := exec.Command(docker, "ps", "--all", "--quiet", "--filter", "name="+containerName(req)).Output()
 	if strings.TrimSpace(string(out)) != "" {
 		t.Fatal("container left behind after timeout")
+	}
+}
+
+func TestMissingImageIsARuntimeFailure(t *testing.T) {
+	docker := dockerOrSkip(t)
+	_, err := Shell{Runtime: docker, Owner: "chair_t"}.Run(context.Background(), RunRequest{
+		PartID: "part_noimg", LeaseEpoch: 1, Workdir: t.TempDir(), Run: "true", Timeout: time.Minute,
+		Sandbox: &Sandbox{Image: "cm-test-no-such-image:never", Network: NetworkDeny},
+	})
+	if !errors.Is(err, ErrRuntime) {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestLeftoversAreOnlyOurOwn(t *testing.T) {
+	docker := dockerOrSkip(t)
+	start := func(name, owner string) {
+		out, err := exec.Command(docker, "run", "-d", "--name", name, "--label", OwnerLabel+"="+owner, testImage, "sleep", "60").CombinedOutput()
+		if err != nil {
+			t.Fatalf("start %s: %v %s", name, err, out)
+		}
+		t.Cleanup(func() { _ = exec.Command(docker, "rm", "--force", name).Run() })
+	}
+	start("cm-part_mine-1", "chair_mine")
+	start("cm-part_theirs-1", "chair_theirs")
+	if err := RemoveLeftovers(context.Background(), docker, "chair_mine"); err != nil {
+		t.Fatal(err)
+	}
+	if exec.Command(docker, "inspect", "cm-part_mine-1").Run() == nil {
+		t.Error("own leftover survived")
+	}
+	if exec.Command(docker, "inspect", "cm-part_theirs-1").Run() != nil {
+		t.Error("another chair's container was removed")
 	}
 }

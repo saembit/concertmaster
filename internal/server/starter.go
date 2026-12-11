@@ -30,6 +30,13 @@ func (s *starter) start(ctx context.Context, req engine.StartRequest) (store.Per
 	if req.ID == "" {
 		req.ID = engine.NewPerformanceID()
 	}
+	// A repeat start returns the first one before fetching anything
+	if req.IdempotencyKey != "" {
+		existing, isFound, err := s.eng.PerformanceByKey(ctx, req.IdempotencyKey)
+		if err != nil || isFound {
+			return existing, err
+		}
+	}
 	if err := s.prepareWorkspace(ctx, &req); err != nil {
 		return store.Performance{}, err
 	}

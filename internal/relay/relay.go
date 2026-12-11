@@ -5,6 +5,7 @@ package relay
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -217,11 +218,32 @@ func IsPush(req *http.Request) bool {
 	return strings.HasSuffix(req.URL.Path, "/git-receive-pack") || req.URL.Query().Get("service") == "git-receive-pack"
 }
 
+// PushOut pushes a checkpoint from the project's relay repo to a branch on an upstream, like GitHub.
+// The token travels in config env as a Basic header, never on the command line
+func (r *Relay) PushOut(ctx context.Context, project, sha, remote, branch, token string) error {
+	if !ValidProject(project) {
+		return fmt.Errorf("relay: invalid project name %q", project)
+	}
+	args := append([]string{"--git-dir", r.repoDir(project)}, r.protocolConfig()...)
+	args = append(args, "push", "--quiet", "--", remote, sha+":refs/heads/"+branch)
+	var env []string
+	if token != "" {
+		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
+		env = []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic " + basic}
+	}
+	_, err := r.runEnv(ctx, fetchTimeout, env, args...)
+	return err
+}
+
 func (r *Relay) run(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
+	return r.runEnv(ctx, timeout, nil, args...)
+}
+
+func (r *Relay) runEnv(ctx context.Context, timeout time.Duration, extraEnv []string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, r.git, args...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1"), extraEnv...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

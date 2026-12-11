@@ -45,6 +45,13 @@ type Options struct {
 	CueInterval time.Duration
 	// Now is the clock hook signatures are checked against; nil means time.Now
 	Now func() time.Time
+	// GitHubToken opens pull requests for scores with a github_pr output
+	GitHubToken string
+	// GitHubAPI and GitHubGitURL point at GitHub; empty means github.com
+	GitHubAPI    string
+	GitHubGitURL func(repo string) string
+	// OutputInterval is how often pending outputs are delivered
+	OutputInterval time.Duration
 }
 
 // Server is the control plane process
@@ -54,9 +61,7 @@ type Server struct {
 	stopping chan struct{}
 	stopOnce sync.Once
 	hooks    *hooks
-	// background holds cue starts still running, and baseCancel ends them on shutdown
-	background sync.WaitGroup
-	baseCancel context.CancelFunc
+	outputs  *outputs
 }
 
 // New builds the HTTP handler and validates options
@@ -79,6 +84,15 @@ func New(opts Options) (*Server, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.OutputInterval <= 0 {
+		opts.OutputInterval = DefaultOutputPeriod
+	}
+	if opts.GitHubAPI == "" {
+		opts.GitHubAPI = DefaultGitHubAPI
+	}
+	if opts.GitHubGitURL == nil {
+		opts.GitHubGitURL = DefaultGitHubGitURL
+	}
 	interceptors := connect.WithInterceptors(authInterceptor(opts.Tokens))
 	stopping := make(chan struct{})
 	mux := http.NewServeMux()
@@ -92,12 +106,15 @@ func New(opts Options) (*Server, error) {
 	mux.Handle(cmv1connect.NewScoreServiceHandler(&scoreHandler{eng: opts.Engine, log: opts.Logger}, interceptors))
 	srv := &Server{opts: opts, stopping: stopping}
 	baseCtx, baseCancel := context.WithCancel(context.Background())
-	srv.baseCancel = baseCancel
 	srv.hooks = &hooks{
 		eng: opts.Engine, starter: start, log: opts.Logger, githubSecret: opts.GitHubWebhookSecret,
-		now: opts.Now, background: &srv.background, baseCtx: baseCtx,
+		now: opts.Now, baseCtx: baseCtx, cancel: baseCancel, inFlight: map[string]bool{},
 	}
 	srv.hooks.routes(mux)
+	srv.outputs = &outputs{
+		eng: opts.Engine, relay: opts.Relay, log: opts.Logger, token: opts.GitHubToken, api: opts.GitHubAPI,
+		gitURL: opts.GitHubGitURL, http: &http.Client{}, retryBase: 3 * opts.OutputInterval,
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	srv.handler = mux
@@ -131,12 +148,25 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	})
 	group.Go(func() error { return s.reapLoop(groupCtx) })
 	group.Go(func() error { return s.cueLoop(groupCtx) })
+	group.Go(func() error { return s.outputLoop(groupCtx) })
 	group.Go(func() error { return s.sweepLoop(groupCtx) })
 	err := group.Wait()
 	// Cue starts still running end with the server
-	s.baseCancel()
-	s.background.Wait()
+	s.hooks.close()
 	return err
+}
+
+func (s *Server) outputLoop(ctx context.Context) error {
+	ticker := time.NewTicker(s.opts.OutputInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			s.outputs.deliverPending(ctx)
+		}
+	}
 }
 
 func (s *Server) cueLoop(ctx context.Context) error {

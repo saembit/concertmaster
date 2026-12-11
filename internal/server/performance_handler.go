@@ -25,7 +25,10 @@ var _ cmv1connect.PerformanceServiceHandler = (*performanceHandler)(nil)
 
 func (h *performanceHandler) Perform(ctx context.Context, req *connect.Request[cmv1.PerformRequest]) (*connect.Response[cmv1.PerformResponse], error) {
 	msg := req.Msg
-	if msg.ScoreName != "" && msg.ScoreYaml == "" {
+	if msg.ScoreName != "" && msg.ScoreYaml != "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("send score_yaml or score_name, not both"))
+	}
+	if msg.ScoreName != "" {
 		reg, err := h.eng.Registration(ctx, projectOr(msg.Project), msg.ScoreName)
 		if err != nil {
 			return nil, h.fail("perform", err)

@@ -103,6 +103,16 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 		t.Fatalf("params %v err %v", got.Msg.Performance.GetParams(), err)
 	}
 
+	// Without a key, replaying the same signed call starts nothing new
+	bare := []byte(`{}`)
+	bareHeader := map[string]string{"X-CM-Timestamp": strconv.FormatInt(now, 10), "X-CM-Signature": sign(reg.WebhookSecret, now, bare)}
+	var r1, r2 map[string]string
+	_ = json.NewDecoder(postHook(t, url+reg.WebhookPath, bare, bareHeader).Body).Decode(&r1)
+	_ = json.NewDecoder(postHook(t, url+reg.WebhookPath, bare, bareHeader).Body).Decode(&r2)
+	if r1["performance_id"] == "" || r1["performance_id"] != r2["performance_id"] || r1["performance_id"] == a["performance_id"] {
+		t.Fatalf("replay ids %v %v", r1, r2)
+	}
+
 	stale := now - 3600
 	cases := map[string]map[string]string{
 		"bad signature": {"X-CM-Timestamp": strconv.FormatInt(now, 10), "X-CM-Signature": sign("wrong", now, body)},
@@ -114,7 +124,7 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 			t.Errorf("%s: status %d", name, resp.StatusCode)
 		}
 	}
-	if resp := postHook(t, url+"/hooks/demo/nope", body, good); resp.StatusCode != http.StatusNotFound {
+	if resp := postHook(t, url+"/hooks/demo/nope", body, good); resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("unknown score: status %d", resp.StatusCode)
 	}
 }

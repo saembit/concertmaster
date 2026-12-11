@@ -64,8 +64,10 @@ type Performance struct {
 	State     PerformanceState
 	Priority  int
 	CueKind   string
-	// CueRef names the cue that started it, like cron:proj/score/0; empty when started by hand
-	CueRef         string
+	// CueRef names the cue that started it, like proj/score#0; empty when started by hand
+	CueRef string
+	// Output is what happened to the score's output (a pull request) after it succeeded
+	Output         Output
 	IdempotencyKey string
 	// Params fill {{ .Params.name }} in section prompts
 	Params map[string]string
@@ -246,4 +248,22 @@ type Registration struct {
 	WebhookSecret string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+}
+
+// Output states
+const (
+	OutputPending = "pending"
+	OutputDone    = "done"
+	OutputFailed  = "failed"
+)
+
+// Output tracks delivering a succeeded performance's result, like opening a pull request
+type Output struct {
+	// State is empty when the score has no output
+	State    string
+	URL      string
+	Error    string
+	Attempts int
+	// NextAt holds a retry back until then
+	NextAt time.Time
 }

@@ -92,7 +92,7 @@ func buildChair(g *globalFlags, c *chairFlags, clients client.Clients) (*chair.C
 		log.Info("agent instrument", "name", choice.Name, "mode", choice.Mode, "command", strings.Join(choice.Command, " "))
 	}
 	runtime, labels := sandboxRuntime(c, log)
-	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{Runtime: runtime}}, agents...)...)
+	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{Runtime: runtime, Owner: c.id}}, agents...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func sandboxRuntime(c *chairFlags, log *slog.Logger) (string, []string) {
 		log.Info("no container runtime, sandboxed sections go to other chairs", "runtime", c.sandboxRuntime)
 		return "", labels
 	}
-	if err := instrument.RemoveLeftovers(context.Background(), runtime); err != nil {
+	if err := instrument.RemoveLeftovers(context.Background(), runtime, c.id); err != nil {
 		log.Warn("could not clear leftover sandbox containers", "err", err)
 	}
 	if !slices.Contains(labels, score.SandboxLabel) {

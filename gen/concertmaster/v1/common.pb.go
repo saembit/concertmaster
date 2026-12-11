@@ -453,6 +453,13 @@ type Performance struct {
 	// Upstream repo and ref the workspace started from, empty for an empty workspace
 	WorkspaceRepo string `protobuf:"bytes,14,opt,name=workspace_repo,json=workspaceRepo,proto3" json:"workspace_repo,omitempty"`
 	WorkspaceRef  string `protobuf:"bytes,15,opt,name=workspace_ref,json=workspaceRef,proto3" json:"workspace_ref,omitempty"`
+	// Names the cue that started it, like project/score#0
+	CueRef string `protobuf:"bytes,16,opt,name=cue_ref,json=cueRef,proto3" json:"cue_ref,omitempty"`
+	// Delivery of the score's output: empty, pending, done or failed
+	OutputState string `protobuf:"bytes,17,opt,name=output_state,json=outputState,proto3" json:"output_state,omitempty"`
+	// The pull request once opened
+	OutputUrl     string `protobuf:"bytes,18,opt,name=output_url,json=outputUrl,proto3" json:"output_url,omitempty"`
+	OutputError   string `protobuf:"bytes,19,opt,name=output_error,json=outputError,proto3" json:"output_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -592,6 +599,34 @@ func (x *Performance) GetWorkspaceRef() string {
 	return ""
 }
 
+func (x *Performance) GetCueRef() string {
+	if x != nil {
+		return x.CueRef
+	}
+	return ""
+}
+
+func (x *Performance) GetOutputState() string {
+	if x != nil {
+		return x.OutputState
+	}
+	return ""
+}
+
+func (x *Performance) GetOutputUrl() string {
+	if x != nil {
+		return x.OutputUrl
+	}
+	return ""
+}
+
+func (x *Performance) GetOutputError() string {
+	if x != nil {
+		return x.OutputError
+	}
+	return ""
+}
+
 var File_concertmaster_v1_common_proto protoreflect.FileDescriptor
 
 const file_concertmaster_v1_common_proto_rawDesc = "" +
@@ -636,7 +671,7 @@ const file_concertmaster_v1_common_proto_rawDesc = "" +
 	"\x11tokens_cache_read\x18\x04 \x01(\x03R\x0ftokensCacheRead\x12,\n" +
 	"\x12tokens_cache_write\x18\x05 \x01(\x03R\x10tokensCacheWrite\x12\x1f\n" +
 	"\vcost_micros\x18\x06 \x01(\x03R\n" +
-	"costMicros\"\xba\x05\n" +
+	"costMicros\"\xb8\x06\n" +
 	"\vPerformance\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x1d\n" +
@@ -657,7 +692,12 @@ const file_concertmaster_v1_common_proto_rawDesc = "" +
 	"\x06params\x18\f \x03(\v2).concertmaster.v1.Performance.ParamsEntryR\x06params\x12-\n" +
 	"\x05usage\x18\r \x01(\v2\x17.concertmaster.v1.UsageR\x05usage\x12%\n" +
 	"\x0eworkspace_repo\x18\x0e \x01(\tR\rworkspaceRepo\x12#\n" +
-	"\rworkspace_ref\x18\x0f \x01(\tR\fworkspaceRef\x1a9\n" +
+	"\rworkspace_ref\x18\x0f \x01(\tR\fworkspaceRef\x12\x17\n" +
+	"\acue_ref\x18\x10 \x01(\tR\x06cueRef\x12!\n" +
+	"\foutput_state\x18\x11 \x01(\tR\voutputState\x12\x1d\n" +
+	"\n" +
+	"output_url\x18\x12 \x01(\tR\toutputUrl\x12!\n" +
+	"\foutput_error\x18\x13 \x01(\tR\voutputError\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01*\xef\x01\n" +

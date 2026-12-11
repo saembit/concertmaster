@@ -104,7 +104,7 @@ func startChairWith(t *testing.T, addr string, spec chairSpec) context.CancelFun
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{Runtime: spec.runtime}}, spec.extra...)...)
+	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{Runtime: spec.runtime, Owner: spec.id}}, spec.extra...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,12 @@ func operator(t *testing.T, addr string) client.Clients {
 
 func perform(t *testing.T, c client.Clients, yaml string) string {
 	t.Helper()
-	resp, err := c.Performances.Perform(context.Background(), connect.NewRequest(&cmv1.PerformRequest{ScoreYaml: yaml}))
+	return performWith(t, c, yaml, nil)
+}
+
+func performWith(t *testing.T, c client.Clients, yaml string, params map[string]string) string {
+	t.Helper()
+	resp, err := c.Performances.Perform(context.Background(), connect.NewRequest(&cmv1.PerformRequest{ScoreYaml: yaml, Params: params}))
 	if err != nil {
 		t.Fatalf("perform: %v", err)
 	}

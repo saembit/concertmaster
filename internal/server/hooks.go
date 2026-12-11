@@ -31,6 +31,8 @@ const (
 	issueBodyMaxBytes = 16 * 1024
 	// backgroundStartTimeout bounds a start that runs after its hook already answered
 	backgroundStartTimeout = 15 * time.Minute
+	// maxBackgroundStarts caps starts running after their hook answered
+	maxBackgroundStarts = 16
 )
 
 func hookPath(project, name string) string {
@@ -44,9 +46,13 @@ type hooks struct {
 	log          *slog.Logger
 	githubSecret string
 	now          func() time.Time
-	// background tracks GitHub starts that run after the response, so shutdown can wait for them
-	background *sync.WaitGroup
+	// background tracks starts that run after the response, so shutdown can wait for them
+	background sync.WaitGroup
 	baseCtx    context.Context
+	cancel     context.CancelFunc
+	mu         sync.Mutex
+	inFlight   map[string]bool
+	isClosed   bool
 }
 
 func (h *hooks) routes(mux *http.ServeMux) {
@@ -64,7 +70,8 @@ func (h *hooks) webhook(w http.ResponseWriter, r *http.Request) {
 	}
 	reg, cueIndex, err := h.webhookTarget(r.Context(), r.PathValue("project"), r.PathValue("name"))
 	if err != nil {
-		http.NotFound(w, r)
+		// Same answer as a bad signature, so unsigned calls cannot list scores
+		http.Error(w, "bad signature", http.StatusUnauthorized)
 		return
 	}
 	if err := h.checkSignature(r.Header, body, reg.WebhookSecret); err != nil {
@@ -83,9 +90,12 @@ func (h *hooks) webhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	req := h.cueRequest(reg, cueIndex, score.CueWebhook, payload.Params)
-	if payload.Key != "" {
-		req.IdempotencyKey = "webhook:" + engine.CueRef(reg, cueIndex) + ":" + payload.Key
+	// Without a key the signature itself is the key, so replaying a captured call starts nothing new
+	key := payload.Key
+	if key == "" {
+		key = r.Header.Get("X-CM-Timestamp") + ":" + r.Header.Get("X-CM-Signature")
 	}
+	req.IdempotencyKey = "webhook:" + engine.CueRef(reg, cueIndex) + ":" + key
 	perf, err := h.starter.start(r.Context(), req)
 	if err != nil {
 		h.log.Warn("webhook start failed", "project", reg.Project, "score", reg.Name, "err", err)
@@ -203,7 +213,11 @@ func (h *hooks) github(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, req := range starts {
-		h.startInBackground(req)
+		if !h.startInBackground(req.IdempotencyKey, req, nil) {
+			// GitHub can redeliver, and a redelivery starts only what is missing
+			http.Error(w, "busy, redeliver later", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	writeJSON(w, http.StatusAccepted, map[string]int{"starting": len(starts)})
 }
@@ -263,19 +277,54 @@ func issueParams(event githubIssueEvent) map[string]string {
 	}
 }
 
-func (h *hooks) startInBackground(req engine.StartRequest) {
-	h.background.Add(1)
+// startInBackground starts req after the caller returns, calling onFail when it does not start. It
+// refuses when the server is stopping, too many starts are running, or one holds the same slot
+func (h *hooks) startInBackground(slot string, req engine.StartRequest, onFail func()) bool {
+	if !h.reserve(slot) {
+		return false
+	}
 	go func() {
-		defer h.background.Done()
+		defer h.release(slot)
 		ctx, cancel := context.WithTimeout(h.baseCtx, backgroundStartTimeout)
 		defer cancel()
 		perf, err := h.starter.start(ctx, req)
-		if err != nil {
-			h.log.Warn("cue start failed", "cue", req.CueRef, "err", err)
+		if err == nil {
+			h.log.Info("cue started performance", "cue", req.CueRef, "performance", perf.ID)
 			return
 		}
-		h.log.Info("cue started performance", "cue", req.CueRef, "performance", perf.ID)
+		h.log.Warn("cue start failed", "cue", req.CueRef, "err", err)
+		if onFail != nil {
+			onFail()
+		}
 	}()
+	return true
+}
+
+func (h *hooks) reserve(slot string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.isClosed || len(h.inFlight) >= maxBackgroundStarts || h.inFlight[slot] {
+		return false
+	}
+	h.inFlight[slot] = true
+	h.background.Add(1)
+	return true
+}
+
+func (h *hooks) release(slot string) {
+	h.mu.Lock()
+	delete(h.inFlight, slot)
+	h.mu.Unlock()
+	h.background.Done()
+}
+
+// close stops new background starts, cancels running ones and waits for them
+func (h *hooks) close() {
+	h.mu.Lock()
+	h.isClosed = true
+	h.mu.Unlock()
+	h.cancel()
+	h.background.Wait()
 }
 
 // fireCrons starts every cron cue that came due
@@ -288,7 +337,19 @@ func (h *hooks) fireCrons(ctx context.Context) {
 	for _, f := range fires {
 		req := h.cueRequest(f.Registration, cueIndexOf(f.Ref), score.CueCron, nil)
 		req.IdempotencyKey = fmt.Sprintf("cron:%s@%d", f.Ref, f.ScheduledAt.Unix())
-		h.startInBackground(req)
+		giveBack := func() { h.releaseCron(f) }
+		if !h.startInBackground(f.Ref, req, giveBack) {
+			giveBack()
+		}
+	}
+}
+
+// releaseCron hands an unstarted tick back so a later check fires it
+func (h *hooks) releaseCron(f engine.CronFire) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := h.eng.ReleaseCron(ctx, f); err != nil {
+		h.log.Error("could not give back cron tick", "cue", f.Ref, "err", err)
 	}
 }
 
