@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+	"text/template/parse"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -473,8 +474,8 @@ func applyPRDefaults(s *Score, pr *GitHubPR) {
 	}
 	if pr.Base == "" {
 		pr.Base = "main"
-		if s.Workspace != nil && s.Workspace.Ref != DefaultWorkspaceRef {
-			pr.Base = s.Workspace.Ref
+		if s.Workspace != nil && looksLikeBranch(s.Workspace.Ref) {
+			pr.Base = strings.TrimPrefix(s.Workspace.Ref, "refs/heads/")
 		}
 	}
 	if pr.Title == "" {
@@ -497,6 +498,10 @@ func validateOutput(s Score) []string {
 	if !repoPattern.MatchString(pr.Repo) {
 		problems = append(problems, fmt.Sprintf("output.github_pr.repo %q must look like owner/name", pr.Repo))
 	}
+	if s.Workspace != nil && !strings.EqualFold(GitHubRepoOf(s.Workspace.Repo), pr.Repo) {
+		// Otherwise a private workspace's whole history could be pushed into another repo
+		problems = append(problems, fmt.Sprintf("output.github_pr.repo %q must be the workspace's own GitHub repo", pr.Repo))
+	}
 	if !refPattern.MatchString(pr.Base) || strings.Contains(pr.Base, "..") {
 		problems = append(problems, fmt.Sprintf("output.github_pr.base %q must be a branch name", pr.Base))
 	}
@@ -504,15 +509,21 @@ func validateOutput(s Score) []string {
 		problems = append(problems, fmt.Sprintf("output.github_pr.from: unknown section %q", pr.From))
 	}
 	for name, text := range map[string]string{"title": pr.Title, "body": pr.Body} {
-		if _, err := template.New(name).Option("missingkey=zero").Parse(text); err != nil {
+		if err := checkPlainTemplate(text); err != nil {
 			problems = append(problems, fmt.Sprintf("output.github_pr.%s: %v", name, err))
 		}
 	}
 	return problems
 }
 
-// PRText fills a github_pr title or body template
+// PRTextMax caps a rendered PR title or body; GitHub takes 65536 characters
+const PRTextMax = 60 * 1024
+
+// PRText fills a github_pr title or body template, cut at PRTextMax bytes
 func PRText(text, scoreName, performanceID string, params map[string]string) (string, error) {
+	if err := checkPlainTemplate(text); err != nil {
+		return "", err
+	}
 	tmpl, err := template.New("pr").Option("missingkey=zero").Parse(text)
 	if err != nil {
 		return "", err
@@ -522,7 +533,79 @@ func PRText(text, scoreName, performanceID string, params map[string]string) (st
 	if err := tmpl.Execute(&out, data); err != nil {
 		return "", err
 	}
-	return out.String(), nil
+	rendered := out.String()
+	if len(rendered) > PRTextMax {
+		rendered = strings.ToValidUTF8(rendered[:PRTextMax], "")
+	}
+	return rendered, nil
+}
+
+// checkPlainTemplate allows text and {{ .Score }}, {{ .Performance }}, {{ .Params.name }} only: no
+// range, if, functions or pipelines, so rendering is bounded by the params' size
+func checkPlainTemplate(text string) error {
+	trees, err := parse.Parse("t", text, "", "")
+	if err != nil {
+		return err
+	}
+	for _, node := range trees["t"].Root.Nodes {
+		if err := checkPlainNode(node); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkPlainNode(node parse.Node) error {
+	switch n := node.(type) {
+	case *parse.TextNode:
+		return nil
+	case *parse.ActionNode:
+		if len(n.Pipe.Decl) == 0 && len(n.Pipe.Cmds) == 1 && len(n.Pipe.Cmds[0].Args) == 1 {
+			if field, isField := n.Pipe.Cmds[0].Args[0].(*parse.FieldNode); isField && isPlainField(field.Ident) {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("only {{ .Score }}, {{ .Performance }} and {{ .Params.name }} are allowed, not %q", node.String())
+}
+
+func isPlainField(ident []string) bool {
+	switch {
+	case len(ident) == 1:
+		return ident[0] == "Score" || ident[0] == "Performance"
+	case len(ident) == 2:
+		return ident[0] == "Params"
+	default:
+		return false
+	}
+}
+
+// looksLikeBranch tells a branch from a commit, a tag ref or a version tag, which cannot be a PR base
+func looksLikeBranch(ref string) bool {
+	switch {
+	case ref == DefaultWorkspaceRef, shaPattern.MatchString(ref), versionPattern.MatchString(ref):
+		return false
+	case strings.HasPrefix(ref, "refs/"):
+		return strings.HasPrefix(ref, "refs/heads/")
+	default:
+		return true
+	}
+}
+
+var (
+	shaPattern     = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
+	versionPattern = regexp.MustCompile(`^v?\d+(\.\d+)*([-+].*)?$`)
+	// gitHubURLPattern reads owner/name out of https, ssh and scp style GitHub URLs
+	gitHubURLPattern = regexp.MustCompile(`^(?:https://(?:[^@/]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
+)
+
+// GitHubRepoOf returns owner/name for a GitHub clone URL, empty for anything else
+func GitHubRepoOf(url string) string {
+	m := gitHubURLPattern.FindStringSubmatch(url)
+	if m == nil {
+		return ""
+	}
+	return m[1]
 }
 
 // envKeyPattern is a portable environment variable name

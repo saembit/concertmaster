@@ -18,7 +18,8 @@ func fakeACP(t *testing.T, mode string) (ACP, RunRequest) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inst := ACP{InstrumentName: "fake", Command: []string{self}, CancelGrace: 2 * time.Second}
+	// -test.run=^$ keeps a child that misses the fake agent switch from running every test again
+	inst := ACP{InstrumentName: "fake", Command: []string{self, "-test.run=^$"}, CancelGrace: 2 * time.Second}
 	req := RunRequest{PartID: "p1", Workdir: t.TempDir(), Prompt: "hello agent", Env: map[string]string{fakeACPEnv: mode}}
 	return inst, req
 }
@@ -183,7 +184,7 @@ func TestToolPolicy(t *testing.T) {
 
 func TestACPModelEnvFallback(t *testing.T) {
 	inst, req := fakeACP(t, "work")
-	inst.ModelEnv = "CM_TEST_MODEL"
+	inst.ModelEnv = "FAKE_TEST_MODEL"
 	req.Model = "not-offered"
 	res, err := inst.Run(context.Background(), req)
 	if err != nil || res.Reason != ReasonOK {
@@ -192,7 +193,7 @@ func TestACPModelEnvFallback(t *testing.T) {
 	if strings.Contains(res.Output, "not offered") {
 		t.Fatalf("warned even though the model went through the env: %q", res.Output)
 	}
-	if _, isSet := req.Env["CM_TEST_MODEL"]; isSet {
+	if _, isSet := req.Env["FAKE_TEST_MODEL"]; isSet {
 		t.Fatal("Run changed the caller's env map")
 	}
 }
@@ -220,10 +221,17 @@ func TestPartsNeverSeeChairTokens(t *testing.T) {
 	if err != nil || res.Reason != ReasonOK {
 		t.Fatalf("reason %s err %v; the agent saw CM_CHAIR_TOKEN", res.Reason, err)
 	}
-	for _, kv := range mergeEnv(map[string]string{"CM_OPERATOR_TOKEN": "x", "KEEP": "1"}) {
-		if strings.HasPrefix(kv, "CM_CHAIR_TOKEN=") || strings.HasPrefix(kv, "CM_OPERATOR_TOKEN=") {
+	t.Setenv("CM_GITHUB_TOKEN", "ghs_secret")
+	t.Setenv("CM_GITHUB_WEBHOOK_SECRET", "hook")
+	isKept := false
+	for _, kv := range mergeEnv(map[string]string{"CM_OPERATOR_TOKEN": "x", "cm_lower": "y", "KEEP": "1"}) {
+		if strings.HasPrefix(strings.ToUpper(kv), "CM_") {
 			t.Fatalf("secret leaked into env: %s", kv)
 		}
+		isKept = isKept || kv == "KEEP=1"
+	}
+	if !isKept {
+		t.Fatal("ordinary env dropped")
 	}
 }
 

@@ -1,8 +1,10 @@
 package score
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 const validScore = `
@@ -288,5 +290,36 @@ func TestCronSpecsAreStrict(t *testing.T) {
 	}
 	if _, err := ParseCron("*/15 9-17 * * 1-5"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOutputGuards(t *testing.T) {
+	base := "name: a\nworkspace: {repo: %s, ref: %s}\noutput: {github_pr: {repo: saembit/x%s}}\nsections:\n  - {name: x, instrument: shell, run: ls}\n"
+	parseWith := func(repo, ref, extra string) (Score, error) {
+		return Parse([]byte(fmt.Sprintf(base, repo, ref, extra)))
+	}
+	for _, repo := range []string{"https://github.com/saembit/x.git", "git@github.com:saembit/x.git", "https://github.com/Saembit/X"} {
+		if _, err := parseWith(repo, "main", ""); err != nil {
+			t.Errorf("%s refused: %v", repo, err)
+		}
+	}
+	if _, err := parseWith("https://github.com/saembit/private.git", "main", ""); err == nil {
+		t.Error("PR into a repo other than the workspace accepted")
+	}
+	for ref, want := range map[string]string{"develop": "develop", "refs/heads/rel": "rel", "v1.2.3": "main", "refs/tags/v1": "main",
+		"0123456789abcdef0123456789abcdef01234567": "main"} {
+		s, err := parseWith("https://github.com/saembit/x.git", ref, "")
+		if err != nil || s.Output.GitHubPR.Base != want {
+			t.Errorf("ref %s base %q err %v", ref, s.Output.GitHubPR.Base, err)
+		}
+	}
+	for _, body := range []string{"'{{range 30000000}}x{{end}}'", "'{{.Params.a.b}}'", "'{{printf \"%s\" .Score}}'", "'{{ .Nope }}'"} {
+		if _, err := parseWith("https://github.com/saembit/x.git", "main", ", body: "+body); err == nil {
+			t.Errorf("body %s accepted", body)
+		}
+	}
+	long, err := PRText("{{ .Params.big }}", "s", "p", map[string]string{"big": strings.Repeat("é", PRTextMax)})
+	if err != nil || len(long) > PRTextMax || !utf8.ValidString(long) {
+		t.Fatalf("long text %d %v", len(long), err)
 	}
 }

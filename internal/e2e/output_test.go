@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -55,8 +56,23 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"html_url": "https://gh/pr/" + branch})
 }
 
-func TestSucceededScoreOpensPullRequest(t *testing.T) {
+// fakeGitHubRepo maps https://github.com/saembit/demo.git to a local repo through git's insteadOf,
+// since a PR must come from the workspace's own GitHub repo
+func fakeGitHubRepo(t *testing.T) (string, string) {
+	t.Helper()
 	upstream := upstreamRepo(t)
+	const remote = "https://github.com/saembit/demo.git"
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	body := "[url \"" + upstream + "\"]\n\tinsteadOf = " + remote + "\n"
+	if err := os.WriteFile(config, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	return upstream, remote
+}
+
+func TestSucceededScoreOpensPullRequest(t *testing.T) {
+	upstream, remote := fakeGitHubRepo(t)
 	github := &fakeGitHub{opened: map[string]map[string]any{}}
 	api := httptest.NewServer(github)
 	t.Cleanup(api.Close)
@@ -71,7 +87,7 @@ func TestSucceededScoreOpensPullRequest(t *testing.T) {
 	startChairWith(t, srv.addr, chairSpec{id: "chair_pr", isRelay: true})
 	score := `
 name: pr
-workspace: {repo: ` + upstream + `, ref: main}
+workspace: {repo: ` + remote + `, ref: main}
 output:
   github_pr: {repo: saembit/demo, title: "fix: {{ .Params.what }}", body: "Closes #{{ .Params.issue }}", draft: true}
 sections:
@@ -98,7 +114,7 @@ sections:
 }
 
 func TestPullRequestRetriesAndFindsExisting(t *testing.T) {
-	upstream := upstreamRepo(t)
+	upstream, remote := fakeGitHubRepo(t)
 	github := &fakeGitHub{opened: map[string]map[string]any{}, isDown: true}
 	api := httptest.NewServer(github)
 	t.Cleanup(api.Close)
@@ -111,7 +127,7 @@ func TestPullRequestRetriesAndFindsExisting(t *testing.T) {
 		o.OutputInterval = 100 * time.Millisecond
 	})
 	startChairWith(t, srv.addr, chairSpec{id: "chair_pr", isRelay: true})
-	score := "name: pr\nworkspace: {repo: " + upstream + ", ref: main}\noutput: {github_pr: {repo: saembit/demo}}\n" +
+	score := "name: pr\nworkspace: {repo: " + remote + ", ref: main}\noutput: {github_pr: {repo: saembit/demo}}\n" +
 		"sections:\n  - {name: code, instrument: shell, run: \"echo x > x.txt\"}\n"
 	id := perform(t, operator(t, srv.addr), score)
 	waitState(t, srv.addr, id, cmv1.PerformanceState_PERFORMANCE_STATE_SUCCEEDED, 20*time.Second)

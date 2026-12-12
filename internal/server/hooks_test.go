@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,6 +112,15 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 	_ = json.NewDecoder(postHook(t, url+reg.WebhookPath, bare, bareHeader).Body).Decode(&r2)
 	if r1["performance_id"] == "" || r1["performance_id"] != r2["performance_id"] || r1["performance_id"] == a["performance_id"] {
 		t.Fatalf("replay ids %v %v", r1, r2)
+	}
+
+	// Respelling the headers of a captured call still matches the first start
+	respelled := map[string]string{"X-CM-Timestamp": "+" + strconv.FormatInt(now, 10),
+		"X-CM-Signature": strings.ToUpper(strings.TrimPrefix(bareHeader["X-CM-Signature"], "sha256="))}
+	var r3 map[string]string
+	_ = json.NewDecoder(postHook(t, url+reg.WebhookPath, bare, respelled).Body).Decode(&r3)
+	if r3["performance_id"] != r1["performance_id"] {
+		t.Fatalf("respelled replay started %v, first was %v", r3, r1)
 	}
 
 	stale := now - 3600

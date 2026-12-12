@@ -108,7 +108,7 @@ func New(opts Options) (*Server, error) {
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 	srv.hooks = &hooks{
 		eng: opts.Engine, starter: start, log: opts.Logger, githubSecret: opts.GitHubWebhookSecret,
-		now: opts.Now, baseCtx: baseCtx, cancel: baseCancel, inFlight: map[string]bool{},
+		now: opts.Now, baseCtx: baseCtx, cancel: baseCancel, inFlight: map[string]bool{}, cronHolds: map[string]cronHold{},
 	}
 	srv.hooks.routes(mux)
 	srv.outputs = &outputs{

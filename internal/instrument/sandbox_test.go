@@ -20,7 +20,7 @@ func TestSandboxArgsAreLockedDown(t *testing.T) {
 		Env:     map[string]string{"GOFLAGS": "-mod=mod", "CM_CHAIR_TOKEN": "leak"},
 		Sandbox: &Sandbox{Image: "golang:1.26", Network: NetworkDeny, Memory: "2g", CPUs: 1.5},
 	}
-	args := sandboxArgs(req, "chair_a")
+	args := sandboxArgs(req, "chair_a", "/tmp/cid")
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"--network none", "--cap-drop ALL", "no-new-privileges", "--name cm-part_abc-3", "type=bind,src=/w,dst=/work", "--label cm.chair=chair_a",
@@ -34,7 +34,7 @@ func TestSandboxArgsAreLockedDown(t *testing.T) {
 		t.Fatal("chair token passed into the container")
 	}
 	req.Sandbox.Network = NetworkOpen
-	if !slices.Contains(sandboxArgs(req, "chair_a"), "bridge") {
+	if !slices.Contains(sandboxArgs(req, "chair_a", "/tmp/cid"), "bridge") {
 		t.Fatal("open network not bridged")
 	}
 }
@@ -130,5 +130,16 @@ func TestLeftoversAreOnlyOurOwn(t *testing.T) {
 	}
 	if exec.Command(docker, "inspect", "cm-part_theirs-1").Run() != nil {
 		t.Error("another chair's container was removed")
+	}
+}
+
+func TestCommandExiting125IsAnOrdinaryFailure(t *testing.T) {
+	docker := dockerOrSkip(t)
+	res, err := Shell{Runtime: docker, Owner: "chair_t"}.Run(context.Background(), RunRequest{
+		PartID: "part_125", LeaseEpoch: 1, Workdir: t.TempDir(), Run: "echo bisect skip; exit 125", Timeout: time.Minute,
+		Sandbox: &Sandbox{Image: testImage, Network: NetworkDeny},
+	})
+	if err != nil || res.Reason != ReasonFailed || res.ExitCode != 125 {
+		t.Fatalf("reason %s exit %d err %v", res.Reason, res.ExitCode, err)
 	}
 }

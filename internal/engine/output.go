@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -9,8 +10,8 @@ import (
 	"github.com/saembit/concertmaster/internal/store"
 )
 
-// Output retry limits: attempts back off from OutputRetryBase, doubling up to OutputRetryCap, so the
-// default rides out about four hours of GitHub trouble
+// Output retry limits: attempts back off from the server's base wait, doubling up to OutputRetryCap,
+// so the default 30s base rides out about three hours of GitHub trouble
 const (
 	MaxOutputAttempts = 10
 	OutputRetryCap    = time.Hour
@@ -36,7 +37,11 @@ func (e *Engine) PendingOutputs(ctx context.Context, limit int) ([]OutputJob, er
 		for _, id := range ids {
 			job, err := outputJob(ctx, tx, id)
 			if err != nil {
-				return err
+				// One bad job must not hold up the rest, so it fails on its own
+				if markErr := e.failOutput(ctx, tx, id, err); markErr != nil {
+					return markErr
+				}
+				continue
 			}
 			jobs = append(jobs, job)
 		}
@@ -69,8 +74,24 @@ func outputJob(ctx context.Context, tx store.Tx, id string) (OutputJob, error) {
 	return job, nil
 }
 
+// ErrOutputFinal marks a delivery error that retrying cannot fix, like a template that fails to render
+var ErrOutputFinal = errors.New("output cannot be delivered")
+
+func (e *Engine) failOutput(ctx context.Context, tx store.Tx, id string, cause error) error {
+	perf, err := tx.GetPerformance(ctx, id)
+	if err != nil {
+		return err
+	}
+	out := perf.Output
+	out.State, out.Error = store.OutputFailed, cause.Error()
+	if err := tx.SetOutput(ctx, id, out); err != nil {
+		return err
+	}
+	return e.journal(ctx, tx, ActorSystem, "performance", id, "output.failed", map[string]any{"error": out.Error})
+}
+
 // RecordOutput stores how an output delivery went: done with its URL, or one more failed attempt
-// retried after a backoff from retryBase, which becomes final after MaxOutputAttempts
+// retried after a backoff from retryBase, final after MaxOutputAttempts or for an ErrOutputFinal
 func (e *Engine) RecordOutput(ctx context.Context, performanceID, url string, deliveryErr error, retryBase time.Duration) error {
 	return e.store.WithTx(ctx, func(tx store.Tx) error {
 		perf, err := tx.GetPerformance(ctx, performanceID)
@@ -83,7 +104,7 @@ func (e *Engine) RecordOutput(ctx context.Context, performanceID, url string, de
 		switch {
 		case deliveryErr == nil:
 			out.State, out.URL, out.Error = store.OutputDone, url, ""
-		case out.Attempts >= MaxOutputAttempts:
+		case out.Attempts >= MaxOutputAttempts, errors.Is(deliveryErr, ErrOutputFinal):
 			out.State, out.Error, event = store.OutputFailed, deliveryErr.Error(), "output.failed"
 		default:
 			out.Error, event = deliveryErr.Error(), "output.retry"

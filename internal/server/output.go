@@ -76,15 +76,16 @@ func (o *outputs) deliver(ctx context.Context, job engine.OutputJob) (string, er
 	case o.relay == nil:
 		return "", errors.New("the server runs without a git relay, so it holds no checkpoints to push")
 	case job.Checkpoint == "":
-		return "", fmt.Errorf("section %s left no checkpoint", job.PR.From)
+		return "", fmt.Errorf("%w: section %s left no checkpoint", engine.ErrOutputFinal, job.PR.From)
+	}
+	// Render first, so a bad template never leaves a pushed branch behind
+	title, body, err := prText(job)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", engine.ErrOutputFinal, err)
 	}
 	branch := branchPrefix + job.Performance.ID
 	if err := o.relay.PushOut(ctx, job.Performance.Project, job.Checkpoint, o.gitURL(job.PR.Repo), branch, o.token); err != nil {
 		return "", fmt.Errorf("push branch %s: %w", branch, err)
-	}
-	title, body, err := prText(job)
-	if err != nil {
-		return "", err
 	}
 	return o.openPR(ctx, job.PR, branch, title, body)
 }
@@ -109,17 +110,20 @@ func (o *outputs) openPR(ctx context.Context, pr score.GitHubPR, branch, title, 
 	var created struct {
 		HTMLURL string `json:"html_url"`
 	}
-	status, err := o.call(ctx, http.MethodPost, "/repos/"+pr.Repo+"/pulls", payload, &created)
-	if err != nil {
+	status, message, err := o.call(ctx, http.MethodPost, "/repos/"+pr.Repo+"/pulls", payload, &created)
+	switch {
+	case err != nil:
 		return "", err
-	}
-	if status == http.StatusCreated {
+	case status == http.StatusCreated:
 		return created.HTMLURL, nil
+	case status == http.StatusUnprocessableEntity && strings.Contains(strings.ToLower(message), "already exists"):
+		return o.existingPR(ctx, pr.Repo, branch)
+	case status == http.StatusUnprocessableEntity:
+		// A missing base or a branch with nothing to merge stays that way on retry
+		return "", fmt.Errorf("%w: github refused the pull request: %s", engine.ErrOutputFinal, message)
+	default:
+		return "", fmt.Errorf("github answered %d when opening the pull request: %s", status, message)
 	}
-	if status != http.StatusUnprocessableEntity {
-		return "", fmt.Errorf("github answered %d when opening the pull request", status)
-	}
-	return o.existingPR(ctx, pr.Repo, branch)
 }
 
 func (o *outputs) existingPR(ctx context.Context, repo, branch string) (string, error) {
@@ -128,22 +132,23 @@ func (o *outputs) existingPR(ctx context.Context, repo, branch string) (string, 
 	var found []struct {
 		HTMLURL string `json:"html_url"`
 	}
-	status, err := o.call(ctx, http.MethodGet, "/repos/"+repo+"/pulls?"+query.Encode(), nil, &found)
+	status, message, err := o.call(ctx, http.MethodGet, "/repos/"+repo+"/pulls?"+query.Encode(), nil, &found)
 	if err != nil {
 		return "", err
 	}
 	if status != http.StatusOK || len(found) == 0 {
-		return "", fmt.Errorf("github refused the pull request (%d) and none exists for %s", status, branch)
+		return "", fmt.Errorf("github says a pull request exists for %s but listing found none (%d %s)", branch, status, message)
 	}
 	return found[0].HTMLURL, nil
 }
 
-func (o *outputs) call(ctx context.Context, method, path string, payload, into any) (int, error) {
+// call does one GitHub API request and returns its status, and GitHub's message when it refused
+func (o *outputs) call(ctx context.Context, method, path string, payload, into any) (int, string, error) {
 	var body io.Reader
 	if payload != nil {
 		raw, err := json.Marshal(payload)
 		if err != nil {
-			return 0, err
+			return 0, "", err
 		}
 		body = bytes.NewReader(raw)
 	}
@@ -151,20 +156,47 @@ func (o *outputs) call(ctx context.Context, method, path string, payload, into a
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(o.api, "/")+path, body)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+o.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	resp, err := o.http.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("github %s %s: %w", method, path, err)
+		return 0, "", fmt.Errorf("github %s %s: %w", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 && into != nil {
-		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(into); err != nil {
-			return resp.StatusCode, fmt.Errorf("decode github answer: %w", err)
+	limited := io.LimitReader(resp.Body, 1<<20)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return resp.StatusCode, githubMessage(limited), nil
+	}
+	if into != nil {
+		if err := json.NewDecoder(limited).Decode(into); err != nil {
+			return resp.StatusCode, "", fmt.Errorf("decode github answer: %w", err)
 		}
 	}
-	return resp.StatusCode, nil
+	return resp.StatusCode, "", nil
+}
+
+// githubMessage pulls the reason out of a GitHub error body, like
+// {"message": "Validation Failed", "errors": [{"message": "A pull request already exists for x:y."}]}
+func githubMessage(body io.Reader) string {
+	raw, err := io.ReadAll(io.LimitReader(body, 16*1024))
+	if err != nil {
+		return ""
+	}
+	var parsed struct {
+		Message string `json:"message"`
+		Errors  []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal(raw, &parsed) != nil {
+		return strings.TrimSpace(string(raw))
+	}
+	parts := []string{parsed.Message}
+	for _, e := range parsed.Errors {
+		parts = append(parts, e.Message)
+	}
+	return strings.TrimSpace(strings.Join(parts, ": "))
 }

@@ -11,9 +11,10 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 )
 
-// The test binary doubles as a fake ACP agent when CM_FAKE_ACP is set, so tests drive a real
-// process over real pipes without needing claude or codex installed
-const fakeACPEnv = "CM_FAKE_ACP"
+// The test binary doubles as a fake ACP agent when FAKE_ACP_AGENT is set, so tests drive a real
+// process over real pipes without needing claude or codex installed. It must not start with CM_,
+// since parts never see CM_ variables
+const fakeACPEnv = "FAKE_ACP_AGENT"
 
 func TestMain(m *testing.M) {
 	if mode := os.Getenv(fakeACPEnv); mode != "" {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -48,7 +49,12 @@ func (s Shell) Run(ctx context.Context, req RunRequest) (Result, error) {
 	defer cancelTimeout()
 
 	output := newTailBuffer(shellOutputMax)
-	cmd, err := s.command(runCtx, req)
+	cidFile, cleanup, err := s.cidFile(req)
+	if err != nil {
+		return Result{}, err
+	}
+	defer cleanup()
+	cmd, err := s.command(runCtx, req, cidFile)
 	if err != nil {
 		return Result{}, err
 	}
@@ -69,8 +75,9 @@ func (s Shell) Run(ctx context.Context, req RunRequest) (Result, error) {
 	}
 	result := Result{Output: output.String(), Duration: time.Since(started), ExitCode: exitCode(cmd)}
 	result.Reason = classify(ctx, runCtx, cmd, runErr)
-	if req.Sandbox != nil && result.ExitCode == runtimeExitCode && result.Reason == ReasonFailed {
-		// 125 is the runtime failing before the command ran: no image, a bad flag, the daemon down
+	if req.Sandbox != nil && result.ExitCode == runtimeExitCode && result.Reason == ReasonFailed && !wasCreated(cidFile) {
+		// 125 with no container created is the runtime failing: no image, a bad flag, the daemon
+		// down. A command that exits 125 itself ran in a container, so it stays an ordinary failure
 		return result, fmt.Errorf("%w: %s", ErrRuntime, lastLine(result.Output))
 	}
 	if result.Reason == ReasonCrashed && cmd.ProcessState == nil {
@@ -81,7 +88,7 @@ func (s Shell) Run(ctx context.Context, req RunRequest) (Result, error) {
 }
 
 // command is /bin/sh -c on the chair, or the same inside a container when the part is sandboxed
-func (s Shell) command(ctx context.Context, req RunRequest) (*exec.Cmd, error) {
+func (s Shell) command(ctx context.Context, req RunRequest, cidFile string) (*exec.Cmd, error) {
 	if req.Sandbox == nil {
 		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", req.Run)
 		cmd.Dir = req.Workdir
@@ -94,7 +101,7 @@ func (s Shell) command(ctx context.Context, req RunRequest) (*exec.Cmd, error) {
 	if strings.ContainsAny(req.Workdir, ",\n") {
 		return nil, fmt.Errorf("%w: work dir %q holds a comma or newline, which a bind mount cannot take", ErrRuntime, req.Workdir)
 	}
-	cmd := exec.CommandContext(ctx, s.Runtime, sandboxArgs(req, s.Owner)...)
+	cmd := exec.CommandContext(ctx, s.Runtime, sandboxArgs(req, s.Owner, cidFile)...)
 	cmd.Dir = req.Workdir
 	// The runtime client itself gets the chair's env minus secrets; the container gets only the section's
 	cmd.Env = mergeEnv(nil)
@@ -144,22 +151,43 @@ func exitCode(cmd *exec.Cmd) int {
 	return cmd.ProcessState.ExitCode()
 }
 
-// secretEnv are the chair's own credentials; a part, and any agent in it, must never see them
-var secretEnv = map[string]bool{"CM_CHAIR_TOKEN": true, "CM_OPERATOR_TOKEN": true, "CM_TOKEN": true}
+// isSecretEnv covers every CM_ variable: chair and operator tokens, and in cm dev the server's
+// GitHub token and webhook secret too. A part, and any agent in it, must never see them
+func isSecretEnv(key string) bool {
+	return strings.HasPrefix(strings.ToUpper(key), "CM_")
+}
 
 // mergeEnv is the chair's environment minus its secrets, plus the section's env
 func mergeEnv(extra map[string]string) []string {
 	env := make([]string, 0, len(extra)+32)
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
-		if !secretEnv[key] {
+		if !isSecretEnv(key) {
 			env = append(env, kv)
 		}
 	}
 	for k, v := range extra {
-		if !secretEnv[k] {
+		if !isSecretEnv(k) {
 			env = append(env, k+"="+v)
 		}
 	}
 	return env
+}
+
+// cidFile names where the runtime writes the container id once it creates the container, in a
+// fresh temp dir since the runtime refuses an existing file; empty for unsandboxed parts
+func (s Shell) cidFile(req RunRequest) (string, func(), error) {
+	if req.Sandbox == nil {
+		return "", func() {}, nil
+	}
+	dir, err := os.MkdirTemp("", "cm-cid-")
+	if err != nil {
+		return "", nil, fmt.Errorf("%w: cid dir: %w", ErrRuntime, err)
+	}
+	return filepath.Join(dir, "cid"), func() { _ = os.RemoveAll(dir) }, nil
+}
+
+func wasCreated(cidFile string) bool {
+	info, err := os.Stat(cidFile)
+	return err == nil && info.Size() > 0
 }

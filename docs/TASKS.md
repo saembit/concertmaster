@@ -209,7 +209,10 @@ Done when: `cm dev` runs a server plus a local chair, `cm perform examples/score
   - A cron tick whose start fails (workspace unreachable, server stopping) is handed back and fires again at the next check; a GitHub event whose start fails is logged, and a redelivery from GitHub's webhook page starts it.
   - Background starts are capped at 16; a GitHub hook past the cap answers 503 so GitHub can redeliver.
   - Webhook calls without a `key` dedupe on their signature, so a captured call cannot be replayed into new runs.
-  - The GitHub token is the server's, so any score an operator applies can open PRs on any repo that token reaches; scope the token (fine grained, chosen repos) until per project credentials land.
+  - The GitHub token is the server's; a PR must come from the workspace's own GitHub repo, but any score an operator applies can still open PRs on repos the token reaches that are some score's workspace. Scope the token (fine grained, chosen repos) until per project credentials land.
+  - PR title and body allow only `{{ .Score }}`, `{{ .Performance }}` and `{{ .Params.name }}`, cut at 60 KiB, rendered before the push; GitHub refusing the PR (no such base, nothing to merge) is final, other failures retry.
+  - Parts never see any `CM_` variable, so `cm dev` cannot hand the server's GitHub token to an agent. Test helpers that re-run the test binary must not use a `CM_` switch and must pass `-test.run=^$`.
+  - Stricter checks (plain five field cron, env key names, PR templates) mean a score stored by an earlier build may stop compiling. Nothing is released yet; once it is, validation changes need to stay readable for stored hashes.
   - PR branches are never deleted by the server; GitHub's "delete branch on merge" covers merged ones.
 
 ## Deferred from M0/M1 on purpose

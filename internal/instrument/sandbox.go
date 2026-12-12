@@ -43,14 +43,14 @@ func containerName(req RunRequest) string {
 // sandboxArgs builds the docker run line. The container sees the workdir at /work and the section's
 // env, nothing else from the chair: no chair env, no network unless asked, no capabilities, and the
 // chair's own uid so files it writes stay the chair's
-func sandboxArgs(req RunRequest, owner string) []string {
+func sandboxArgs(req RunRequest, owner, cidFile string) []string {
 	sb := req.Sandbox
 	network := "none"
 	if sb.Network == NetworkOpen {
 		network = "bridge"
 	}
 	args := []string{
-		"run", "--rm", "--init", "--name", containerName(req), "--label", OwnerLabel + "=" + owner,
+		"run", "--rm", "--init", "--name", containerName(req), "--label", OwnerLabel + "=" + owner, "--cidfile", cidFile,
 		"--network", network,
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -65,7 +65,7 @@ func sandboxArgs(req RunRequest, owner string) []string {
 		args = append(args, "--cpus", strconv.FormatFloat(sb.CPUs, 'f', -1, 64))
 	}
 	for k, v := range req.Env {
-		if !secretEnv[k] {
+		if !isSecretEnv(k) {
 			args = append(args, "--env", k+"="+v)
 		}
 	}
