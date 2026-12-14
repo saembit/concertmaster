@@ -41,3 +41,17 @@ func TestStatsCountRunsAndClassifyFailures(t *testing.T) {
 		t.Fatal("unknown grouping accepted")
 	}
 }
+
+func TestLostLeaseCountsAsAFailure(t *testing.T) {
+	h := newHarness(t)
+	h.start("name: t\nsections:\n  - {name: work, instrument: shell, run: x}\n")
+	h.leaseOne("work")
+	h.clock.Advance(time.Minute)
+	if reaped, err := h.eng.ReapExpired(h.ctx); err != nil || reaped != 1 {
+		t.Fatalf("reaped %d err %v", reaped, err)
+	}
+	report, err := h.eng.Stats(h.ctx, h.clock.Now().Add(-time.Hour), analytics.BySection)
+	if err != nil || len(report.Failures) != 1 || report.Failures[0].Class != ClassLeaseLost {
+		t.Fatalf("failures %+v err %v", report.Failures, err)
+	}
+}

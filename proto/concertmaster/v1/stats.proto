@@ -53,4 +53,6 @@ message StatsReportResponse {
   repeated StatsGroup groups = 4;
   repeated StatsFailure failures = 5;
   StatsPerformances performances = 6;
+  // The window held more rows than one report reads, so its oldest were left out
+  bool is_truncated = 7;
 }

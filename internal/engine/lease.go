@@ -317,5 +317,14 @@ func (e *Engine) reapOne(ctx context.Context, tx store.Tx, scanned store.Part) e
 	if !isHeld || !isSameLease || !isStillExpired {
 		return errLeaseRenewed
 	}
+	// Record the lost run, so analytics counts it as a lease_lost failure rather than not at all
+	lost := store.UsageEvent{
+		At: e.clock.Now(), PerformanceID: current.PerformanceID, PartID: current.ID, Section: current.Section,
+		Attempt: current.Attempt, Instrument: current.Instrument, ChairID: current.ChairID, ExitReason: ClassLeaseLost,
+		DurationMs: e.clock.Now().Sub(current.StartedAt).Milliseconds(),
+	}
+	if err := tx.InsertUsage(ctx, lost); err != nil {
+		return err
+	}
 	return e.failAttempt(ctx, tx, current, attemptFailure{class: ClassLeaseLost, isRetryable: true, isInfra: true})
 }

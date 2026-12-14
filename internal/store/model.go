@@ -275,3 +275,18 @@ type Run struct {
 	ScoreName    string
 	FailureClass string
 }
+
+// OutboxMessage is one notification waiting to go, or gone, to a target
+type OutboxMessage struct {
+	ID            int64
+	Target        string
+	Event         string
+	Payload       string
+	DedupeKey     string
+	Attempts      int
+	NextAttemptAt time.Time
+	LastError     string
+	CreatedAt     time.Time
+	DeliveredAt   time.Time
+	DeadAt        time.Time
+}

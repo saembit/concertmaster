@@ -46,26 +46,37 @@ func newStatsCommand(g *globalFlags) *cobra.Command {
 	return cmd
 }
 
-// parseWindow reads a Go duration, plus whole days like 7d
+// maxWindow matches the server's limit
+const maxWindow = 366 * 24 * time.Hour
+
+// parseWindow reads a Go duration, plus whole days like 7d, from 1 second to 366 days
 func parseWindow(text string) (time.Duration, error) {
 	if days, isDays := strings.CutSuffix(text, "d"); isDays {
 		n, err := strconv.Atoi(days)
-		if err != nil || n <= 0 {
-			return 0, fmt.Errorf("--since %q: want a positive number of days like 7d", text)
+		if err != nil || n <= 0 || n > 366 {
+			return 0, fmt.Errorf("--since %q: want 1d to 366d", text)
 		}
 		return time.Duration(n) * 24 * time.Hour, nil
 	}
 	window, err := time.ParseDuration(text)
-	if err != nil || window <= 0 {
-		return 0, errors.New("--since wants a window like 24h, 7d or 90d")
+	if err != nil || window < time.Second || window > maxWindow {
+		return 0, errors.New("--since wants a window from 1s to 366d, like 24h, 7d or 90d")
 	}
 	return window, nil
 }
 
 func printStats(w io.Writer, since string, r *cmv1.StatsReportResponse) error {
 	p := r.Performances
-	header := fmt.Sprintf("Last %s by %s\nperformances  %d started, %d succeeded, %d failed, %d active  ·  %d pull requests  ·  %s per success\n\n",
-		since, r.By, p.Started, p.Succeeded, p.Failed, p.Active, p.PullRequests, dollars(p.CostPerSuccessMicros))
+	by := r.By
+	if by == analytics.ByDay {
+		by = "day (UTC)"
+	}
+	header := fmt.Sprintf("Last %s by %s\nperformances  %d started, %d succeeded, %d failed, %d cancelled, %d active  ·  %d pull requests  ·  %s per success\n",
+		since, by, p.Started, p.Succeeded, p.Failed, p.Cancelled, p.Active, p.PullRequests, dollars(p.CostPerSuccessMicros))
+	if r.IsTruncated {
+		header += "note: this window holds more than one report reads, so its oldest runs are left out\n"
+	}
+	header += "\n"
 	if _, err := io.WriteString(w, header); err != nil {
 		return err
 	}
@@ -93,8 +104,8 @@ func printStats(w io.Writer, since string, r *cmv1.StatsReportResponse) error {
 
 func statsRow(key string, g *cmv1.StatsGroup) string {
 	pass := "-"
-	if g.Runs > 0 {
-		pass = fmt.Sprintf("%.0f%%", 100*float64(g.Ok)/float64(g.Runs))
+	if judged := g.Ok + g.Failed; judged > 0 {
+		pass = fmt.Sprintf("%.0f%%", 100*float64(g.Ok)/float64(judged))
 	}
 	return fmt.Sprintf("%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s", key, g.Runs, pass, g.Failed, tokens(g.Usage),
 		dollars(g.Usage.GetCostMicros()), shortDuration(g.DurationP50Ms), shortDuration(g.DurationP95Ms))

@@ -28,12 +28,14 @@ type statsHandler struct {
 var _ cmv1connect.StatsServiceHandler = (*statsHandler)(nil)
 
 func (h *statsHandler) Report(ctx context.Context, req *connect.Request[cmv1.StatsReportRequest]) (*connect.Response[cmv1.StatsReportResponse], error) {
-	window := time.Duration(req.Msg.SinceSeconds) * time.Second
-	switch {
-	case req.Msg.SinceSeconds == 0:
-		window = defaultStatsWindow
-	case req.Msg.SinceSeconds < 0 || window > maxStatsWindow:
+	seconds := req.Msg.SinceSeconds
+	// Compare before multiplying, so a huge value cannot wrap around into a valid window
+	if seconds < 0 || seconds > int64(maxStatsWindow/time.Second) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("since_seconds must be 1 second to 366 days"))
+	}
+	window := time.Duration(seconds) * time.Second
+	if seconds == 0 {
+		window = defaultStatsWindow
 	}
 	by := req.Msg.By
 	if by == "" {
@@ -56,7 +58,7 @@ func (h *statsHandler) fail(err error) error {
 
 func toStatsReport(r analytics.Report) *cmv1.StatsReportResponse {
 	out := &cmv1.StatsReportResponse{
-		Since: timestamp(r.Since), By: r.By, Totals: toStatsGroup(r.Totals),
+		Since: timestamp(r.Since), By: r.By, Totals: toStatsGroup(r.Totals), IsTruncated: r.IsTruncated,
 		Performances: &cmv1.StatsPerformances{
 			Started: convert.Int32(r.Performances.Started), Succeeded: convert.Int32(r.Performances.Succeeded),
 			Failed: convert.Int32(r.Performances.Failed), Cancelled: convert.Int32(r.Performances.Cancelled),

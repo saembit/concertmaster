@@ -41,10 +41,19 @@ type Tx interface {
 	InsertUsage(ctx context.Context, e UsageEvent) error
 	// ClassifyLatestRun sets the failure class on a part's latest run when that run failed and has none
 	ClassifyLatestRun(ctx context.Context, partID, class string) error
-	// RunsSince lists every run recorded at or after since, with its performance's project and score
-	RunsSince(ctx context.Context, since time.Time) ([]Run, error)
-	// PerformancesSince lists performances created at or after since
-	PerformancesSince(ctx context.Context, since time.Time) ([]Performance, error)
+	// RunsSince lists up to limit runs recorded at or after since, newest first, with each run's
+	// performance project and score
+	RunsSince(ctx context.Context, since time.Time, limit int) ([]Run, error)
+	// PerformancesSince lists up to limit performances created at or after since, newest first
+	PerformancesSince(ctx context.Context, since time.Time, limit int) ([]Performance, error)
+	// Enqueue adds a message to the outbox; a dedupe key already present makes it a no-op
+	Enqueue(ctx context.Context, m OutboxMessage) error
+	// HasOutboxKey reports whether a message with this dedupe key was ever queued
+	HasOutboxKey(ctx context.Context, key string) (bool, error)
+	// DueOutbox lists undelivered, live messages due at now, oldest first
+	DueOutbox(ctx context.Context, now time.Time, limit int) ([]OutboxMessage, error)
+	// UpdateOutbox stores a delivery attempt's outcome
+	UpdateOutbox(ctx context.Context, m OutboxMessage) error
 	PutDiff(ctx context.Context, d Diff) error
 	// GetDiff reads one attempt's diff; attempt 0 reads the latest
 	GetDiff(ctx context.Context, partID string, attempt int) (Diff, error)

@@ -26,8 +26,8 @@ func TestBuildGroupsAndFailures(t *testing.T) {
 		run("test", "shell", "timeout", "", 9000, 0, 3),
 	}
 	perfs := []store.Performance{
-		{State: store.PerformanceSucceeded, Output: store.Output{State: store.OutputDone}},
-		{State: store.PerformanceSucceeded},
+		{ID: "perf_code", State: store.PerformanceSucceeded, Output: store.Output{State: store.OutputDone}},
+		{ID: "perf_test", State: store.PerformanceSucceeded},
 		{State: store.PerformanceFailed},
 		{State: store.PerformanceRunning},
 	}
@@ -66,5 +66,16 @@ func TestDaysSortInOrder(t *testing.T) {
 	empty, _ := Build(time.Time{}, ByModel, nil, nil)
 	if empty.Totals.PassRate() != 0 || empty.Totals.DurationP95 != 0 {
 		t.Fatalf("empty %+v", empty.Totals)
+	}
+}
+
+func TestPassRateIgnoresRunsThatJudgeNothing(t *testing.T) {
+	runs := []store.Run{
+		run("a", "x", "ok", "", 1, 0, 1), run("a", "x", "failed", "", 1, 0, 1),
+		run("a", "x", "interrupted", "", 1, 0, 1), run("a", "x", "rate_limited", "", 1, 0, 1),
+	}
+	report, err := Build(time.Time{}, BySection, runs, nil)
+	if err != nil || report.Totals.PassRate() != 0.5 || report.Totals.Failed != 1 || len(report.Failures) != 1 {
+		t.Fatalf("totals %+v failures %+v err %v", report.Totals, report.Failures, err)
 	}
 }

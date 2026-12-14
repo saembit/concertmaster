@@ -8,9 +8,6 @@ import (
 	"github.com/saembit/concertmaster/internal/store"
 )
 
-// maxStatsRows bounds one analytics read, so a wide window cannot pull the whole history into memory
-const maxStatsRows = 200_000
-
 func (t *tx) ClassifyLatestRun(ctx context.Context, partID, class string) error {
 	_, err := t.tx.ExecContext(ctx, `UPDATE usage_events SET failure_class = ?
 		WHERE seq = (SELECT MAX(seq) FROM usage_events WHERE part_id = ?) AND exit_reason != 'ok' AND failure_class = ''`,
@@ -21,12 +18,12 @@ func (t *tx) ClassifyLatestRun(ctx context.Context, partID, class string) error 
 	return nil
 }
 
-func (t *tx) RunsSince(ctx context.Context, since time.Time) (out []store.Run, err error) {
+func (t *tx) RunsSince(ctx context.Context, since time.Time, limit int) (out []store.Run, err error) {
 	rows, err := t.tx.QueryContext(ctx, `SELECT u.at, u.performance_id, u.part_id, u.section, u.attempt, u.instrument,
 		u.model, u.chair_id, u.exit_reason, u.duration_ms, u.tokens_in, u.tokens_out, u.tokens_cache_read,
 		u.tokens_cache_write, u.cost_micros, u.failure_class, p.project, p.score_name
 		FROM usage_events u JOIN performances p ON p.id = u.performance_id
-		WHERE u.at >= ? ORDER BY u.seq LIMIT ?`, since.UnixMilli(), maxStatsRows)
+		WHERE u.at >= ? ORDER BY u.at DESC, u.seq DESC LIMIT ?`, since.UnixMilli(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("runs since %s: %w", since, err)
 	}
@@ -48,9 +45,9 @@ func (t *tx) RunsSince(ctx context.Context, since time.Time) (out []store.Run, e
 	return out, rows.Err()
 }
 
-func (t *tx) PerformancesSince(ctx context.Context, since time.Time) (out []store.Performance, err error) {
+func (t *tx) PerformancesSince(ctx context.Context, since time.Time, limit int) (out []store.Performance, err error) {
 	rows, err := t.tx.QueryContext(ctx, `SELECT `+performanceColumns+` FROM performances WHERE created_at >= ?
-		ORDER BY created_at LIMIT ?`, since.UnixMilli(), maxStatsRows)
+		ORDER BY created_at DESC LIMIT ?`, since.UnixMilli(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("performances since %s: %w", since, err)
 	}

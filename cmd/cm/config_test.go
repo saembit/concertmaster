@@ -98,7 +98,7 @@ func TestParseWindow(t *testing.T) {
 			t.Errorf("%s: %s %v", text, got, err)
 		}
 	}
-	for _, bad := range []string{"0d", "-1h", "xd", "soon", ""} {
+	for _, bad := range []string{"0d", "-1h", "xd", "soon", "", "500ms", "367d", "200000000d", "9000h"} {
 		if _, err := parseWindow(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}

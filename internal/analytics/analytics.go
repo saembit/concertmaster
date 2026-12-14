@@ -41,12 +41,13 @@ type Group struct {
 	DurationP95 time.Duration
 }
 
-// PassRate is the share of runs that ended ok, 0 for an empty group
+// PassRate is the share of judged runs that ended ok: runs cancelled, interrupted or rate limited
+// say nothing of the work, so they count in neither OK nor Failed. 0 with nothing judged
 func (g Group) PassRate() float64 {
-	if g.Runs == 0 {
+	if g.OK+g.Failed == 0 {
 		return 0
 	}
-	return float64(g.OK) / float64(g.Runs)
+	return float64(g.OK) / float64(g.OK+g.Failed)
 }
 
 // Failure counts runs that ended in one failure class, with the newest as an example to open
@@ -66,14 +67,19 @@ type Performances struct {
 	Active    int
 	// PullRequests counts outputs delivered as a pull request
 	PullRequests int
-	// CostPerSuccessMicros is all spend in the window over the performances that succeeded in it
+	// CostPerSuccessMicros is what the performances that succeeded in the window spent, on average
 	CostPerSuccessMicros int64
 }
 
+// MaxRows caps the runs and the performances one report reads; past it the oldest are left out
+const MaxRows = 200_000
+
 // Report is everything one stats call answers
 type Report struct {
-	Since        time.Time
-	By           string
+	Since time.Time
+	By    string
+	// IsTruncated means the window held more than MaxRows and its oldest rows were left out
+	IsTruncated  bool
 	Totals       Group
 	Groups       []Group
 	Failures     []Failure
@@ -87,7 +93,7 @@ func Build(since time.Time, by string, runs []store.Run, perfs []store.Performan
 	}
 	report := Report{Since: since, By: by, Totals: summarize("all", runs), Failures: failures(runs)}
 	report.Groups = groups(by, runs)
-	report.Performances = performances(perfs, report.Totals.Usage.CostMicros)
+	report.Performances = performances(perfs, runs)
 	return report, nil
 }
 
@@ -140,9 +146,15 @@ func summarize(key string, runs []store.Run) Group {
 	return g
 }
 
-// isFailure leaves out runs that ended by cancel or by the chair stopping, which say nothing of the work
+// isFailure leaves out runs that ended by cancel, by the chair stopping or by a provider's rate limit,
+// which say nothing of the work
 func isFailure(r store.Run) bool {
-	return r.ExitReason != "ok" && r.ExitReason != "cancelled" && r.ExitReason != "interrupted"
+	switch r.ExitReason {
+	case "ok", "cancelled", "interrupted", "rate_limited":
+		return false
+	default:
+		return true
+	}
 }
 
 // percentile reads the nearest rank from sorted durations
@@ -178,13 +190,15 @@ func failures(runs []store.Run) []Failure {
 	return out
 }
 
-func performances(perfs []store.Performance, spentMicros int64) Performances {
+func performances(perfs []store.Performance, runs []store.Run) Performances {
 	var out Performances
+	succeeded := map[string]bool{}
 	for _, p := range perfs {
 		out.Started++
 		switch p.State {
 		case store.PerformanceSucceeded:
 			out.Succeeded++
+			succeeded[p.ID] = true
 		case store.PerformanceFailed:
 			out.Failed++
 		case store.PerformanceCancelled:
@@ -194,6 +208,12 @@ func performances(perfs []store.Performance, spentMicros int64) Performances {
 		}
 		if p.Output.State == store.OutputDone {
 			out.PullRequests++
+		}
+	}
+	var spentMicros int64
+	for _, r := range runs {
+		if succeeded[r.PerformanceID] {
+			spentMicros += r.Usage.CostMicros
 		}
 	}
 	if out.Succeeded > 0 {

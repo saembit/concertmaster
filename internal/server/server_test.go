@@ -133,7 +133,7 @@ func TestStatsAPI(t *testing.T) {
 	if err != nil || resp.Msg.By != "instrument" || resp.Msg.Totals.Runs != 0 {
 		t.Fatalf("report %+v err %v", resp, err)
 	}
-	for _, bad := range []*cmv1.StatsReportRequest{{By: "colour"}, {SinceSeconds: -1}, {SinceSeconds: 400 * 86400}} {
+	for _, bad := range []*cmv1.StatsReportRequest{{By: "colour"}, {SinceSeconds: -1}, {SinceSeconds: 400 * 86400}, {SinceSeconds: 9223372037}, {SinceSeconds: 1<<55 + 1}} {
 		if _, err := c.Stats.Report(ctx, connect.NewRequest(bad)); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Errorf("%+v: err %v", bad, err)
 		}

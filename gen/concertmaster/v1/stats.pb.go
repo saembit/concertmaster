@@ -329,13 +329,15 @@ func (x *StatsPerformances) GetCostPerSuccessMicros() int64 {
 }
 
 type StatsReportResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Since         *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=since,proto3" json:"since,omitempty"`
-	By            string                 `protobuf:"bytes,2,opt,name=by,proto3" json:"by,omitempty"`
-	Totals        *StatsGroup            `protobuf:"bytes,3,opt,name=totals,proto3" json:"totals,omitempty"`
-	Groups        []*StatsGroup          `protobuf:"bytes,4,rep,name=groups,proto3" json:"groups,omitempty"`
-	Failures      []*StatsFailure        `protobuf:"bytes,5,rep,name=failures,proto3" json:"failures,omitempty"`
-	Performances  *StatsPerformances     `protobuf:"bytes,6,opt,name=performances,proto3" json:"performances,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Since        *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=since,proto3" json:"since,omitempty"`
+	By           string                 `protobuf:"bytes,2,opt,name=by,proto3" json:"by,omitempty"`
+	Totals       *StatsGroup            `protobuf:"bytes,3,opt,name=totals,proto3" json:"totals,omitempty"`
+	Groups       []*StatsGroup          `protobuf:"bytes,4,rep,name=groups,proto3" json:"groups,omitempty"`
+	Failures     []*StatsFailure        `protobuf:"bytes,5,rep,name=failures,proto3" json:"failures,omitempty"`
+	Performances *StatsPerformances     `protobuf:"bytes,6,opt,name=performances,proto3" json:"performances,omitempty"`
+	// The window held more rows than one report reads, so its oldest were left out
+	IsTruncated   bool `protobuf:"varint,7,opt,name=is_truncated,json=isTruncated,proto3" json:"is_truncated,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -412,6 +414,13 @@ func (x *StatsReportResponse) GetPerformances() *StatsPerformances {
 	return nil
 }
 
+func (x *StatsReportResponse) GetIsTruncated() bool {
+	if x != nil {
+		return x.IsTruncated
+	}
+	return false
+}
+
 var File_concertmaster_v1_stats_proto protoreflect.FileDescriptor
 
 const file_concertmaster_v1_stats_proto_rawDesc = "" +
@@ -441,14 +450,15 @@ const file_concertmaster_v1_stats_proto_rawDesc = "" +
 	"\tcancelled\x18\x04 \x01(\x05R\tcancelled\x12\x16\n" +
 	"\x06active\x18\x05 \x01(\x05R\x06active\x12#\n" +
 	"\rpull_requests\x18\x06 \x01(\x05R\fpullRequests\x125\n" +
-	"\x17cost_per_success_micros\x18\a \x01(\x03R\x14costPerSuccessMicros\"\xc8\x02\n" +
+	"\x17cost_per_success_micros\x18\a \x01(\x03R\x14costPerSuccessMicros\"\xeb\x02\n" +
 	"\x13StatsReportResponse\x120\n" +
 	"\x05since\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x0e\n" +
 	"\x02by\x18\x02 \x01(\tR\x02by\x124\n" +
 	"\x06totals\x18\x03 \x01(\v2\x1c.concertmaster.v1.StatsGroupR\x06totals\x124\n" +
 	"\x06groups\x18\x04 \x03(\v2\x1c.concertmaster.v1.StatsGroupR\x06groups\x12:\n" +
 	"\bfailures\x18\x05 \x03(\v2\x1e.concertmaster.v1.StatsFailureR\bfailures\x12G\n" +
-	"\fperformances\x18\x06 \x01(\v2#.concertmaster.v1.StatsPerformancesR\fperformances2e\n" +
+	"\fperformances\x18\x06 \x01(\v2#.concertmaster.v1.StatsPerformancesR\fperformances\x12!\n" +
+	"\fis_truncated\x18\a \x01(\bR\visTruncated2e\n" +
 	"\fStatsService\x12U\n" +
 	"\x06Report\x12$.concertmaster.v1.StatsReportRequest\x1a%.concertmaster.v1.StatsReportResponseB<Z:github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1b\x06proto3"
 
