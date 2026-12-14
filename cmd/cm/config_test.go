@@ -107,3 +107,15 @@ func TestParseWindow(t *testing.T) {
 		t.Fatal("durations print wrong")
 	}
 }
+
+func TestNotifyBlock(t *testing.T) {
+	path := writeConfig(t, "notify:\n  - name: discord\n    discord: {url: \"https://discord.com/api/webhooks/1/abc\"}\n    digest_at: \"09:00\"\n")
+	cfg, err := loadConfig(path, true)
+	if err != nil || len(cfg.notify) != 1 || cfg.notify[0].Discord == nil || cfg.notify[0].DigestAt != "09:00" {
+		t.Fatalf("notify %+v err %v", cfg.notify, err)
+	}
+	typo := writeConfig(t, "notify:\n  - name: x\n    webhok: {url: \"https://x\"}\n")
+	if _, err := loadConfig(typo, true); err == nil {
+		t.Fatal("misspelled key accepted")
+	}
+}

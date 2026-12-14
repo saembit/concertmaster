@@ -3,3 +3,14 @@
 listen: 0.0.0.0:7600
 db: /var/lib/cm/cm.db
 lease-ttl: 30s
+
+# Where notifications go. Each target is Discord or any HTTPS webhook (signed with secret when set).
+# Without events a target gets failures, pull requests and tripped guards. digest_at (UTC) adds a
+# daily summary of the last 24 hours
+notify:
+  - name: discord
+    discord: { url: "https://discord.com/api/webhooks/<id>/<token>" }
+    digest_at: "09:00"
+  - name: ops
+    webhook: { url: "https://hooks.example.com/cm", secret: "<random string>" }
+    events: [performance.failed, guard.tripped]

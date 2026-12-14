@@ -110,6 +110,22 @@ A chair offers `claude-code` when it finds `claude-agent-acp` or `claude-code-ac
 
 > Running a consumer subscription unattended around the clock may break your provider's terms; API keys are the safe path.
 
+### Notifications
+
+Add a `notify` block to the server config and Concertmaster tells Discord, or any HTTPS webhook, when a run fails, opens a pull request or trips a guard, plus a daily digest:
+
+```yaml
+notify:
+  - name: discord
+    discord: { url: "https://discord.com/api/webhooks/<id>/<token>" }
+    digest_at: "09:00"           # UTC
+  - name: ops
+    webhook: { url: "https://hooks.example.com/cm", secret: "<random string>" }
+    events: [performance.failed, performance.succeeded, output.done, output.failed, guard.tripped]
+```
+
+A notification is written in the same transaction as the event it reports, so none are lost across a restart, and Discord rate limits are waited out. Webhook calls carry `X-CM-Timestamp` and `X-CM-Signature` like cue webhooks, so you can check them the same way.
+
 ### Cues
 
 Register a score and it starts on its own:

@@ -12,6 +12,7 @@ import (
 
 	"github.com/saembit/concertmaster/internal/engine"
 	"github.com/saembit/concertmaster/internal/logging"
+	"github.com/saembit/concertmaster/internal/notify"
 	"github.com/saembit/concertmaster/internal/relay"
 	"github.com/saembit/concertmaster/internal/server"
 	"github.com/saembit/concertmaster/internal/store/sqlite"
@@ -33,6 +34,8 @@ type serverFlags struct {
 	dailyUSD      float64
 	githubSecret  string
 	githubToken   string
+	// notify comes from the config file's notify block; there is no flag for it
+	notify []notify.Target
 }
 
 func addServerFlags(cmd *cobra.Command, s *serverFlags) {
@@ -90,6 +93,7 @@ func newServerCommand(g *globalFlags) *cobra.Command {
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			var err error
 			cfg, err = loadAndApply(cmd, s.configPath)
+			s.notify = cfg.notify
 			return err
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -137,10 +141,14 @@ func buildServer(ctx context.Context, s *serverFlags, log *slog.Logger) (*server
 		closeDB()
 		return nil, nil, nil, errors.New("--daily-usd cannot be negative")
 	}
-	eng := engine.New(engine.Options{Store: db, Logger: log, LeaseTTL: s.leaseTTL, DailyUSD: s.dailyUSD})
+	if err := notify.Validate(s.notify); err != nil {
+		closeDB()
+		return nil, nil, nil, fmt.Errorf("config notify block: %w", err)
+	}
+	eng := engine.New(engine.Options{Store: db, Logger: log, LeaseTTL: s.leaseTTL, DailyUSD: s.dailyUSD, Notify: s.notify})
 	srv, err := server.New(server.Options{
 		Engine: eng, Tokens: tokens, Logger: log, Relay: buildRelay(s, log), TLSCert: s.tlsCert, TLSKey: s.tlsKey,
-		GitHubWebhookSecret: s.githubSecret, GitHubToken: s.githubToken,
+		GitHubWebhookSecret: s.githubSecret, GitHubToken: s.githubToken, Notify: s.notify,
 	})
 	if err != nil {
 		closeDB()

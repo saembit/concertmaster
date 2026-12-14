@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/saembit/concertmaster/internal/clock"
+	"github.com/saembit/concertmaster/internal/notify"
 	"github.com/saembit/concertmaster/internal/store"
 )
 
@@ -47,6 +48,8 @@ type Options struct {
 	LeaseTTL time.Duration
 	// DailyUSD stops all leasing once the day's recorded spend (UTC) reaches it; 0 means no cap
 	DailyUSD float64
+	// Notify are the validated targets notifications are queued for
+	Notify []notify.Target
 }
 
 // Engine runs performances over a store
@@ -58,13 +61,14 @@ type Engine struct {
 	queue    *broadcast
 	// dailyCostMicros is DailyUSD in the micro dollars usage is recorded in
 	dailyCostMicros int64
+	notify          []notify.Target
 }
 
 // New returns an Engine with defaults filled in
 func New(opts Options) *Engine {
 	e := &Engine{
 		store: opts.Store, clock: opts.Clock, log: opts.Logger, leaseTTL: opts.LeaseTTL, queue: newBroadcast(),
-		dailyCostMicros: int64(max(opts.DailyUSD, 0) * 1e6),
+		dailyCostMicros: int64(max(opts.DailyUSD, 0) * 1e6), notify: opts.Notify,
 	}
 	if e.clock == nil {
 		e.clock = clock.Real{}
@@ -91,9 +95,13 @@ func (e *Engine) journal(ctx context.Context, tx store.Tx, actor, kind, id, even
 		}
 		encoded = string(b)
 	}
-	return tx.AppendJournal(ctx, store.JournalEntry{
+	err := tx.AppendJournal(ctx, store.JournalEntry{
 		At: e.clock.Now(), Actor: actor, EntityKind: kind, EntityID: id, Event: event, Data: encoded,
 	})
+	if err != nil {
+		return err
+	}
+	return e.enqueueNotifications(ctx, tx, kind, id, event, data)
 }
 
 func mapNotFound(err error) error {

@@ -220,7 +220,7 @@ Done when: `cm dev` runs a server plus a local chair, `cm perform examples/score
 - [x] M5.1 Every run records its failure class (thrash, budget, merge_conflict, ...) next to its usage
 - [x] M5.2 `internal/analytics`: runs grouped by section, instrument, model, project, chair, score or day, with pass rate, tokens, cost, p50/p95 duration, a failure taxonomy with the newest example, and performance outcomes with cost per success
 - [x] M5.3 `StatsService.Report` and `cm stats --since 7d --by section` (`--json` too)
-- [ ] M5.4 Outbox and notifiers: Discord and generic webhook, per event filters, daily digest
+- [x] M5.4 Outbox and notifiers: Discord and signed webhook targets in the server config, per target event filters, a daily digest at a UTC time; queued in the event's own transaction, delivered with backoff (Retry-After honored), given up after 12 tries or a 4xx
 - [ ] M5.5 `cm top`: a terminal view of active performances, chairs and today's spend
 - [ ] M5.6 Read-only web dashboard embedded in the server binary
 

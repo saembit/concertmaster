@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/saembit/concertmaster/internal/instrument"
+	"github.com/saembit/concertmaster/internal/notify"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"go.yaml.in/yaml/v3"
@@ -28,6 +29,7 @@ type fileConfig struct {
 	path     string
 	settings map[string]any
 	agents   map[string]instrument.AgentConfig
+	notify   []notify.Target
 }
 
 // configFlag adds --config to cmd; the default file is used only when it exists
@@ -63,8 +65,8 @@ func loadConfig(path string, isExplicit bool) (fileConfig, error) {
 		return cfg, fmt.Errorf("config %s: %w", path, err)
 	}
 	for key, node := range doc {
-		if key == "agents" {
-			if err := decodeAgents(node, &cfg); err != nil {
+		if key == "agents" || key == "notify" {
+			if err := decodeBlock(key, node, &cfg); err != nil {
 				return cfg, err
 			}
 			continue
@@ -78,16 +80,21 @@ func loadConfig(path string, isExplicit bool) (fileConfig, error) {
 	return cfg, nil
 }
 
-func decodeAgents(node yaml.Node, cfg *fileConfig) error {
+// decodeBlock reads the agents or notify block strictly, so a typo in a key is an error
+func decodeBlock(key string, node yaml.Node, cfg *fileConfig) error {
 	var raw bytes.Buffer
 	encoder := yaml.NewEncoder(&raw)
 	if err := encoder.Encode(&node); err != nil {
-		return fmt.Errorf("config %s: agents: %w", cfg.path, err)
+		return fmt.Errorf("config %s: %s: %w", cfg.path, key, err)
 	}
 	decoder := yaml.NewDecoder(&raw)
 	decoder.KnownFields(true)
-	if err := decoder.Decode(&cfg.agents); err != nil {
-		return fmt.Errorf("config %s: agents: %w", cfg.path, err)
+	var target any = &cfg.agents
+	if key == "notify" {
+		target = &cfg.notify
+	}
+	if err := decoder.Decode(target); err != nil {
+		return fmt.Errorf("config %s: %s: %w", cfg.path, key, err)
 	}
 	return nil
 }

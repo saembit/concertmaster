@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/saembit/concertmaster/gen/concertmaster/v1/cmv1connect"
 	"github.com/saembit/concertmaster/internal/engine"
+	"github.com/saembit/concertmaster/internal/notify"
 	"github.com/saembit/concertmaster/internal/relay"
 	"golang.org/x/sync/errgroup"
 )
@@ -52,6 +53,10 @@ type Options struct {
 	GitHubGitURL func(repo string) string
 	// OutputInterval is how often pending outputs are delivered
 	OutputInterval time.Duration
+	// Notify are the targets notifications go to; the engine must be built with the same list
+	Notify []notify.Target
+	// NotifyInterval is how often the outbox is checked
+	NotifyInterval time.Duration
 }
 
 // Server is the control plane process
@@ -62,6 +67,7 @@ type Server struct {
 	stopOnce sync.Once
 	hooks    *hooks
 	outputs  *outputs
+	notify   *dispatcher
 }
 
 // New builds the HTTP handler and validates options
@@ -86,6 +92,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.OutputInterval <= 0 {
 		opts.OutputInterval = DefaultOutputPeriod
+	}
+	if opts.NotifyInterval <= 0 {
+		opts.NotifyInterval = DefaultNotifyInterval
 	}
 	if opts.GitHubAPI == "" {
 		opts.GitHubAPI = DefaultGitHubAPI
@@ -112,6 +121,7 @@ func New(opts Options) (*Server, error) {
 		now: opts.Now, baseCtx: baseCtx, cancel: baseCancel, inFlight: map[string]bool{}, cronHolds: map[string]cronHold{},
 	}
 	srv.hooks.routes(mux)
+	srv.notify = newDispatcher(opts.Engine, opts.Logger, opts.Notify)
 	srv.outputs = &outputs{
 		eng: opts.Engine, relay: opts.Relay, log: opts.Logger, token: opts.GitHubToken, api: opts.GitHubAPI,
 		gitURL: opts.GitHubGitURL, http: &http.Client{}, retryBase: 3 * opts.OutputInterval,
@@ -150,11 +160,26 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	group.Go(func() error { return s.reapLoop(groupCtx) })
 	group.Go(func() error { return s.cueLoop(groupCtx) })
 	group.Go(func() error { return s.outputLoop(groupCtx) })
+	group.Go(func() error { return every(groupCtx, s.opts.NotifyInterval, s.notify.tick) })
 	group.Go(func() error { return s.sweepLoop(groupCtx) })
 	err := group.Wait()
 	// Cue starts still running end with the server
 	s.hooks.close()
 	return err
+}
+
+// every runs fn each interval until ctx ends
+func every(ctx context.Context, interval time.Duration, fn func(context.Context)) error {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			fn(ctx)
+		}
+	}
 }
 
 func (s *Server) outputLoop(ctx context.Context) error {
