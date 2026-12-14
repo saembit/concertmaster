@@ -125,3 +125,17 @@ func TestChairAPIValidation(t *testing.T) {
 		t.Fatalf("heartbeat unknown part: %v", err)
 	}
 }
+
+func TestStatsAPI(t *testing.T) {
+	c := clientsFor(t, newTestServer(t, Tokens{}), "")
+	ctx := context.Background()
+	resp, err := c.Stats.Report(ctx, connect.NewRequest(&cmv1.StatsReportRequest{By: "instrument"}))
+	if err != nil || resp.Msg.By != "instrument" || resp.Msg.Totals.Runs != 0 {
+		t.Fatalf("report %+v err %v", resp, err)
+	}
+	for _, bad := range []*cmv1.StatsReportRequest{{By: "colour"}, {SinceSeconds: -1}, {SinceSeconds: 400 * 86400}} {
+		if _, err := c.Stats.Report(ctx, connect.NewRequest(bad)); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("%+v: err %v", bad, err)
+		}
+	}
+}

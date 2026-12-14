@@ -37,6 +37,7 @@ type Clients struct {
 	Chairs       cmv1connect.ChairServiceClient
 	Scores       cmv1connect.ScoreServiceClient
 	Fleet        cmv1connect.FleetServiceClient
+	Stats        cmv1connect.StatsServiceClient
 	// BaseURL is the normalized server URL, which chairs also use to reach the git relay
 	BaseURL string
 }
@@ -59,6 +60,7 @@ func New(cfg Config) (Clients, error) {
 		Chairs:       cmv1connect.NewChairServiceClient(httpClient, base, opts),
 		Scores:       cmv1connect.NewScoreServiceClient(httpClient, base, opts),
 		Fleet:        cmv1connect.NewFleetServiceClient(httpClient, base, opts),
+		Stats:        cmv1connect.NewStatsServiceClient(httpClient, base, opts),
 		BaseURL:      base,
 	}, nil
 }

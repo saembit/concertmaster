@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -87,5 +88,22 @@ func TestMissingDefaultConfigIsFine(t *testing.T) {
 	}
 	if _, err := loadAndApply(cmd, c.configPath); err == nil {
 		t.Fatal("a missing config named explicitly must fail")
+	}
+}
+
+func TestParseWindow(t *testing.T) {
+	cases := map[string]time.Duration{"7d": 7 * 24 * time.Hour, "36h": 36 * time.Hour, "90m": 90 * time.Minute}
+	for text, want := range cases {
+		if got, err := parseWindow(text); err != nil || got != want {
+			t.Errorf("%s: %s %v", text, got, err)
+		}
+	}
+	for _, bad := range []string{"0d", "-1h", "xd", "soon", ""} {
+		if _, err := parseWindow(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if shortDuration(0) != "-" || shortDuration(42) != "42ms" || shortDuration(1530) != "1.5s" {
+		t.Fatal("durations print wrong")
 	}
 }

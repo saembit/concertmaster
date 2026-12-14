@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package concertmaster.v1;
+
+option go_package = "github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1";
+
+import "concertmaster/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+// The review surface: cost, tokens, pass rates, durations and failures over a window
+service StatsService {
+  rpc Report(StatsReportRequest) returns (StatsReportResponse);
+}
+
+message StatsReportRequest {
+  // How far back to look; 0 means 7 days, at most 366 days
+  int64 since_seconds = 1;
+  // section, instrument, model, project, chair, score or day; empty means section
+  string by = 2;
+}
+
+message StatsGroup {
+  string key = 1;
+  int32 runs = 2;
+  int32 ok = 3;
+  int32 failed = 4;
+  Usage usage = 5;
+  int64 duration_p50_ms = 6;
+  int64 duration_p95_ms = 7;
+}
+
+message StatsFailure {
+  string class = 1;
+  int32 count = 2;
+  string example_part_id = 3;
+  string example_performance_id = 4;
+}
+
+message StatsPerformances {
+  int32 started = 1;
+  int32 succeeded = 2;
+  int32 failed = 3;
+  int32 cancelled = 4;
+  int32 active = 5;
+  int32 pull_requests = 6;
+  int64 cost_per_success_micros = 7;
+}
+
+message StatsReportResponse {
+  google.protobuf.Timestamp since = 1;
+  string by = 2;
+  StatsGroup totals = 3;
+  repeated StatsGroup groups = 4;
+  repeated StatsFailure failures = 5;
+  StatsPerformances performances = 6;
+}

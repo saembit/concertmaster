@@ -230,7 +230,7 @@ func (e *Engine) cancelHeldPart(ctx context.Context, tx store.Tx, part store.Par
 }
 
 // failAttempt retries the part when attempts remain, otherwise fails it for good and applies on_fail
-func (e *Engine) failAttempt(ctx context.Context, tx store.Tx, part store.Part, f attemptFailure) error {
+func (e *Engine) failAttempt(ctx context.Context, tx store.Tx, part store.Part, f attemptFailure) (err error) {
 	guard := store.PartGuard{State: part.State, LeaseEpoch: part.LeaseEpoch}
 	part.ExitCode, part.OutputTail, part.FailureClass = f.exitCode, f.outputTail, f.class
 	part.ChairID, part.LeaseExpiresAt = "", zeroTime
@@ -238,6 +238,12 @@ func (e *Engine) failAttempt(ctx context.Context, tx store.Tx, part store.Part, 
 	if err != nil {
 		return err
 	}
+	// Record the class on the run for analytics once the guard below has had its say
+	defer func() {
+		if classErr := tx.ClassifyLatestRun(ctx, part.ID, part.FailureClass); classErr != nil && err == nil {
+			err = classErr
+		}
+	}()
 	if !f.isInfra && !f.isRateLimit {
 		isTripped, err := trackFailure(ctx, tx, perf, &part, f)
 		if err != nil {

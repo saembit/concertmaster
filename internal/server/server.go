@@ -104,6 +104,7 @@ func New(opts Options) (*Server, error) {
 		mux.Handle(relay.URLPrefix, relayAuth(opts.Tokens, opts.Relay.Handler()))
 	}
 	mux.Handle(cmv1connect.NewScoreServiceHandler(&scoreHandler{eng: opts.Engine, log: opts.Logger}, interceptors))
+	mux.Handle(cmv1connect.NewStatsServiceHandler(&statsHandler{eng: opts.Engine, log: opts.Logger}, interceptors))
 	srv := &Server{opts: opts, stopping: stopping}
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 	srv.hooks = &hooks{

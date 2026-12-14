@@ -190,6 +190,7 @@ With no `workspace`, a performance starts from an empty repository; with the rel
 | `cm ps` / `cm get <id>` / `cm cancel <id>` | Inspect and stop performances |
 | `cm diff <part-id>` | The diff a part left in its workdir |
 | `cm score apply <score>` / `cm score list` / `cm score remove <name>` | Register a score so its cues start it |
+| `cm stats [--since 7d] [--by section\|instrument\|model\|project\|chair\|score\|day]` | Cost, tokens, pass rates, durations and failures |
 | `cm chairs` | Chairs the server has seen, their labels and how many parts they hold |
 | `cm score validate <score>` | Check a score offline |
 | `cm version` | Build info |

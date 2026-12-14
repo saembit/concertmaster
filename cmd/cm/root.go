@@ -50,6 +50,7 @@ func newRootCommand() *cobra.Command {
 		newDiffCommand(g),
 		newChairsCommand(g),
 		newScoreCommand(g),
+		newStatsCommand(g),
 	)
 	return root
 }

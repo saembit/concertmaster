@@ -215,6 +215,15 @@ Done when: `cm dev` runs a server plus a local chair, `cm perform examples/score
   - Stricter checks (plain five field cron, env key names, PR templates) mean a score stored by an earlier build may stop compiling. Nothing is released yet; once it is, validation changes need to stay readable for stored hashes.
   - PR branches are never deleted by the server; GitHub's "delete branch on merge" covers merged ones.
 
+## M5: Visibility
+
+- [x] M5.1 Every run records its failure class (thrash, budget, merge_conflict, ...) next to its usage
+- [x] M5.2 `internal/analytics`: runs grouped by section, instrument, model, project, chair, score or day, with pass rate, tokens, cost, p50/p95 duration, a failure taxonomy with the newest example, and performance outcomes with cost per success
+- [x] M5.3 `StatsService.Report` and `cm stats --since 7d --by section` (`--json` too)
+- [ ] M5.4 Outbox and notifiers: Discord and generic webhook, per event filters, daily digest
+- [ ] M5.5 `cm top`: a terminal view of active performances, chairs and today's spend
+- [ ] M5.6 Read-only web dashboard embedded in the server binary
+
 ## Deferred from M0/M1 on purpose
 - `sqlc`: hand-written SQL behind `Store` until the query count justifies it (it also needs cgo for its parser)
 - mTLS and enrollment tokens: v1

@@ -267,3 +267,11 @@ type Output struct {
 	// NextAt holds a retry back until then
 	NextAt time.Time
 }
+
+// Run is one recorded instrument run joined with what analytics groups it by
+type Run struct {
+	UsageEvent
+	Project      string
+	ScoreName    string
+	FailureClass string
+}

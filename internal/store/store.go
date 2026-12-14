@@ -39,6 +39,12 @@ type Tx interface {
 	CountTriggered(ctx context.Context, performanceID, trigger string) (int, error)
 
 	InsertUsage(ctx context.Context, e UsageEvent) error
+	// ClassifyLatestRun sets the failure class on a part's latest run when that run failed and has none
+	ClassifyLatestRun(ctx context.Context, partID, class string) error
+	// RunsSince lists every run recorded at or after since, with its performance's project and score
+	RunsSince(ctx context.Context, since time.Time) ([]Run, error)
+	// PerformancesSince lists performances created at or after since
+	PerformancesSince(ctx context.Context, since time.Time) ([]Performance, error)
 	PutDiff(ctx context.Context, d Diff) error
 	// GetDiff reads one attempt's diff; attempt 0 reads the latest
 	GetDiff(ctx context.Context, partID string, attempt int) (Diff, error)
