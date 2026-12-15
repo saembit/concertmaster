@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Plan v0.1 |
+| Status | Plan v0.1, phase 1 done |
 | Fork of | [saembit/concertmaster](https://github.com/saembit/concertmaster) |
 | Owner | Layer Zero (UNLV) |
 | Last updated | 2026-12-14 |
@@ -38,6 +38,8 @@ A session that opens with its deadline already close jumps straight to the right
 ## Phases
 
 ### Phase 1: openai instrument, sectors, ramp down core
+
+> **Status:** done on `campus/phase-1`. Sessions keep the config they opened with, so reapplying a sector only changes later sessions. Every sector call still runs as the single operator token, so any operator can change any sector until phase 2 adds per user roles.
 
 No GPU, podman or GitHub needed; pure logic and stored state behind tests with SQLite and a fake clock.
 
