@@ -79,7 +79,7 @@ func TestConfigRejectsUnknownSettings(t *testing.T) {
 	cases := map[string]string{
 		"unknown flag":       "slotz: 3\n",
 		"unknown agent":      "agents:\n  codex: {moed: cli}\n",
-		"unknown openai key": "openai:\n  base_url: http://x\n  modle: m\n",
+		"unknown openai key": "openai:\n  base_url: http://x\n  max_tokens: 9\n",
 		"bad value":          "slots: lots\n",
 	}
 	for name, body := range cases {

@@ -12,6 +12,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// maxRampdownIn matches the server's limit, and keeps the seconds well inside an int32
+const maxRampdownIn = 24 * time.Hour
+
 func newSectorRampdownCommand(g *globalFlags) *cobra.Command {
 	var (
 		in      time.Duration
@@ -23,14 +26,16 @@ func newSectorRampdownCommand(g *globalFlags) *cobra.Command {
 		Short: "Make a sector's open session end sooner, or call an earlier ramp down off with --clear",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if in < 0 {
-				return fmt.Errorf("--in cannot be negative")
+			if in < 0 || in > maxRampdownIn {
+				return fmt.Errorf("--in must be between 0s and %s", maxRampdownIn)
 			}
 			clients, err := g.clients()
 			if err != nil {
 				return err
 			}
-			req := &cmv1.RampDownRequest{Sector: args[0], InSeconds: int32(in / time.Second), Reason: reason, Clear: isClear}
+			// #nosec G115 -- bounded by maxRampdownIn above
+			seconds := int32(in / time.Second)
+			req := &cmv1.RampDownRequest{Sector: args[0], InSeconds: seconds, Reason: reason, Clear: isClear}
 			resp, err := clients.Sectors.RampDown(cmd.Context(), connect.NewRequest(req))
 			if err != nil {
 				return explain(err)

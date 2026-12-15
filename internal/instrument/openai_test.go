@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -18,6 +19,8 @@ type chatCall struct {
 func chatServer(t *testing.T, handler func(w http.ResponseWriter, call chatCall)) (*httptest.Server, *[]chatCall) {
 	t.Helper()
 	calls := &[]chatCall{}
+	// Handlers run on their own goroutines, and the cancel test leaves two in flight at once
+	var mu sync.Mutex
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" || r.Method != http.MethodPost {
 			http.NotFound(w, r)
@@ -28,7 +31,9 @@ func chatServer(t *testing.T, handler func(w http.ResponseWriter, call chatCall)
 			t.Errorf("decode request: %v", err)
 		}
 		call := chatCall{auth: r.Header.Get("Authorization"), body: body}
+		mu.Lock()
 		*calls = append(*calls, call)
+		mu.Unlock()
 		handler(w, call)
 	}))
 	t.Cleanup(srv.Close)
@@ -119,7 +124,7 @@ func TestOpenAIMalformedReply(t *testing.T) {
 
 func TestOpenAICancelAndTimeout(t *testing.T) {
 	release := make(chan struct{})
-	srv, _ := chatServer(t, func(w http.ResponseWriter, _ chatCall) { <-release })
+	srv, _ := chatServer(t, func(_ http.ResponseWriter, _ chatCall) { <-release })
 	defer close(release)
 	inst := OpenAI{BaseURL: srv.URL + "/v1", DefaultModel: "m"}
 
