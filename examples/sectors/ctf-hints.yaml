@@ -1,0 +1,22 @@
+# A sector: one person's unit on a shared fleet. Apply it with `cm sector apply ctf-hints.yaml`
+name: ctf-hints
+owner: choice404
+members:
+  - {login: some-officer, role: operator}
+# Container the session runs in, arm64 for the GB10s
+image: ghcr.io/layerzerounlv/sector-base:latest
+# Hard memory cap for the container, out of the box's unified memory
+memory: 16g
+# At most 10 hours a week, and 2 hours per session
+time_quota: {hours: 10, per: week}
+session_cap: 2h
+# When each ramp down stage starts, relative to the deadline (these are the defaults)
+ladder: {warn: 15m, wind_down: 10m, checkpoint: 2m, kill: 30s}
+agents:
+  - name: helper
+    instrument: codex
+    model: gpt-oss-120b
+    # A LoRA adapter served by vLLM under its own name
+    lora: ctf-hints-v1
+    permissions: edit
+    instructions: Give hints toward the bug, never the full flag.
