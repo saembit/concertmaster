@@ -19,6 +19,10 @@ const OpenAIName = "openai"
 // maxReplyBytes caps how much of a reply is read, so a runaway server cannot exhaust memory
 const maxReplyBytes = 8 << 20
 
+// DefaultOpenAITimeout bounds a run that came without a timeout, so a hung model server cannot
+// hold a chair slot forever
+const DefaultOpenAITimeout = 30 * time.Minute
+
 // OpenAI sends a section's prompt to an OpenAI compatible chat completions endpoint, such as vLLM,
 // and reports the reply. It has no tools: it is for triage, summary and judge sections, and agents
 // that edit code stay on their own harnesses. A LoRA adapter is picked by passing its name as the model
@@ -72,7 +76,11 @@ func (o OpenAI) Run(ctx context.Context, req RunRequest) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	runCtx, cancel := withTimeout(ctx, req.Timeout)
+	timeout := req.Timeout
+	if timeout <= 0 {
+		timeout = DefaultOpenAITimeout
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	start := time.Now()
 	resp, err := o.client().Do(httpReq.WithContext(runCtx))
@@ -81,6 +89,10 @@ func (o OpenAI) Run(ctx context.Context, req RunRequest) (Result, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	res := readReply(resp)
+	// A cancel or timeout that lands while the body is being read shows up as a read failure
+	if res.Reason == ReasonFailed && runCtx.Err() != nil {
+		res = failedRequest(ctx, runCtx, runCtx.Err(), 0)
+	}
 	res.Duration = time.Since(start)
 	return res, nil
 }
@@ -112,13 +124,6 @@ func (o OpenAI) client() *http.Client {
 		return o.Client
 	}
 	return http.DefaultClient
-}
-
-func withTimeout(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
-	if timeout <= 0 {
-		return context.WithCancel(ctx)
-	}
-	return context.WithTimeout(ctx, timeout)
 }
 
 // failedRequest tells a cancel, a timeout and a network failure apart

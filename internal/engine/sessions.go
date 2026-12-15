@@ -48,7 +48,7 @@ func (e *Engine) OpenSession(ctx context.Context, name, actor string) (store.Ses
 }
 
 func (e *Engine) openSession(ctx context.Context, tx store.Tx, name, actor string) (store.Session, error) {
-	s, err := loadSector(ctx, tx, name)
+	s, source, err := loadSector(ctx, tx, name)
 	if err != nil {
 		return store.Session{}, err
 	}
@@ -63,7 +63,7 @@ func (e *Engine) openSession(ctx context.Context, tx store.Tx, name, actor strin
 	session := store.Session{
 		ID: ids.New(ids.SessionPrefix), Sector: name, State: store.SessionRunning,
 		Stage: s.Ladder.StageAt(now, deadline.At).String(), AgentState: rampdown.AgentUnknown,
-		StartedAt: now, DeadlineAt: deadline.At, DeadlineReason: deadline.Kind,
+		StartedAt: now, DeadlineAt: deadline.At, DeadlineReason: deadline.Kind, ConfigYAML: source,
 	}
 	if err := tx.InsertSession(ctx, session); err != nil {
 		return store.Session{}, err

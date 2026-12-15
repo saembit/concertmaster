@@ -12,7 +12,7 @@ import (
 )
 
 const sessionColumns = `id, sector, chair_id, state, stage, agent_state, started_at, deadline_at,
-	deadline_reason, ended_at, end_reason`
+	deadline_reason, ended_at, end_reason, config_yaml`
 
 func scanSession(row interface{ Scan(...any) error }) (store.Session, error) {
 	var (
@@ -21,7 +21,7 @@ func scanSession(row interface{ Scan(...any) error }) (store.Session, error) {
 		ended             sql.NullInt64
 	)
 	err := row.Scan(&s.ID, &s.Sector, &s.ChairID, &s.State, &s.Stage, &s.AgentState, &started, &deadline,
-		&s.DeadlineReason, &ended, &s.EndReason)
+		&s.DeadlineReason, &ended, &s.EndReason, &s.ConfigYAML)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.Session{}, store.ErrNotFound
 	}
@@ -35,9 +35,9 @@ func scanSession(row interface{ Scan(...any) error }) (store.Session, error) {
 
 func (t *tx) InsertSession(ctx context.Context, s store.Session) error {
 	_, err := t.tx.ExecContext(ctx, `INSERT INTO sector_sessions (`+sessionColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		s.ID, s.Sector, s.ChairID, s.State, s.Stage, s.AgentState, s.StartedAt.UnixMilli(),
-		s.DeadlineAt.UnixMilli(), s.DeadlineReason, toMillis(s.EndedAt), s.EndReason)
+		s.DeadlineAt.UnixMilli(), s.DeadlineReason, toMillis(s.EndedAt), s.EndReason, s.ConfigYAML)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: sector_sessions.sector") {
 		return store.ErrConflict
 	}

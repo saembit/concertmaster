@@ -29,7 +29,9 @@ CREATE TABLE sector_sessions (
     deadline_at     INTEGER NOT NULL,
     deadline_reason TEXT NOT NULL,
     ended_at        INTEGER,
-    end_reason      TEXT NOT NULL DEFAULT ''
+    end_reason      TEXT NOT NULL DEFAULT '',
+    -- The sector config the session opened with; reapplying the sector only affects later sessions
+    config_yaml     TEXT NOT NULL
 );
 CREATE INDEX sector_sessions_sector ON sector_sessions(sector, started_at);
 CREATE INDEX sector_sessions_state ON sector_sessions(state);

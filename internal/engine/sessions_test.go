@@ -237,3 +237,58 @@ func (h *harness) journalEvents(kind, id string) []string {
 	}
 	return events
 }
+
+func TestOpenSessionKeepsItsConfig(t *testing.T) {
+	h := newHarness(t)
+	h.applySector(quotaSector)
+	s := h.openSession("alpha")
+	// Shrinking the cap mid session only affects the next one, even through a clear
+	h.applySector("name: alpha\nowner: choice404\nsession_cap: 30m\n")
+	cleared, err := h.eng.ClearRampdown(h.ctx, "alpha", "test")
+	if err != nil || !cleared.DeadlineAt.Equal(s.DeadlineAt) {
+		t.Fatalf("clear used the new config: %+v %v", cleared, err)
+	}
+	h.clock.Advance(time.Hour)
+	h.sweep()
+	if got := h.session(s.ID); got.State != store.SessionRunning || got.Stage != "none" {
+		t.Fatalf("sweep used the new config: %+v", got)
+	}
+}
+
+func TestClearPastKillEndsTheSession(t *testing.T) {
+	h := newHarness(t)
+	h.applySector(quotaSector)
+	s := h.openSession("alpha")
+	// The sweeper lags: the cap passed long ago but nothing moved the session yet
+	h.clock.Advance(3 * time.Hour)
+	cleared, err := h.eng.ClearRampdown(h.ctx, "alpha", "test")
+	if err != nil || cleared.State != store.SessionEnded {
+		t.Fatalf("clear past kill %+v %v", cleared, err)
+	}
+	if _, err := h.eng.OpenSession(h.ctx, "alpha", "test"); !errors.Is(err, ErrQuotaExhausted) {
+		t.Fatalf("a new session should be refused on quota, got %v", err)
+	}
+	if got := h.session(s.ID); got.EndReason != rampdown.TriggerSessionCap {
+		t.Fatalf("end reason %s", got.EndReason)
+	}
+}
+
+func TestSweepEndsSessionStuckAtKill(t *testing.T) {
+	h := newHarness(t)
+	h.applySector(quotaSector)
+	s := h.openSession("alpha")
+	h.clock.Advance(3 * time.Hour)
+	// Simulate a session left marked kill but still running
+	err := h.eng.store.WithTx(h.ctx, func(tx store.Tx) error {
+		stuck := s
+		stuck.Stage = rampdown.StageKill.String()
+		return tx.UpdateSession(h.ctx, stuck, store.SessionGuard{State: s.State, Stage: s.Stage})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.sweep()
+	if got := h.session(s.ID); got.State != store.SessionEnded {
+		t.Fatalf("stuck session %+v", got)
+	}
+}

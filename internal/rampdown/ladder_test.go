@@ -68,6 +68,7 @@ func TestLadderValidate(t *testing.T) {
 		{Warn: 15 * time.Minute, WindDown: 10 * time.Minute, Checkpoint: 11 * time.Minute, Kill: time.Second},
 		{Warn: 15 * time.Minute, WindDown: 10 * time.Minute, Checkpoint: -time.Minute, Kill: time.Second},
 		{Warn: 15 * time.Minute, WindDown: 10 * time.Minute, Checkpoint: time.Minute, Kill: -time.Second},
+		{Warn: 15 * time.Minute, WindDown: 10 * time.Minute, Checkpoint: time.Minute},
 	}
 	for i, l := range bad {
 		if err := l.Validate(); err == nil {

@@ -61,7 +61,7 @@ func TestSectorsAndMembership(t *testing.T) {
 
 func session(id string, started time.Time, deadline time.Duration) store.Session {
 	return store.Session{ID: id, Sector: "alpha", State: store.SessionRunning, Stage: "none", AgentState: "unknown",
-		StartedAt: started, DeadlineAt: started.Add(deadline), DeadlineReason: "session_cap"}
+		StartedAt: started, DeadlineAt: started.Add(deadline), DeadlineReason: "session_cap", ConfigYAML: "name: alpha"}
 }
 
 func TestOneOpenSessionPerSector(t *testing.T) {
@@ -112,7 +112,7 @@ func TestSessionGuardsAndLists(t *testing.T) {
 			t.Fatalf("ended session still open: %v", err)
 		}
 		got, err := tx.GetSession(ctx, "sess_1")
-		if err != nil || got.EndReason != "logout" || !got.EndedAt.Equal(t0.Add(30*time.Minute)) {
+		if err != nil || got.EndReason != "logout" || got.ConfigYAML != "name: alpha" || !got.EndedAt.Equal(t0.Add(30*time.Minute)) {
 			t.Fatalf("get %+v %v", got, err)
 		}
 		return nil

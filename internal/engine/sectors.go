@@ -88,11 +88,17 @@ func (e *Engine) Journal(ctx context.Context, kind, id string) ([]store.JournalE
 	return out, err
 }
 
-// loadSector reads and parses a stored sector inside a transaction
-func loadSector(ctx context.Context, tx store.Tx, name string) (sector.Sector, error) {
+// loadSector reads and parses a stored sector inside a transaction, returning the raw config too
+func loadSector(ctx context.Context, tx store.Tx, name string) (sector.Sector, string, error) {
 	stored, err := tx.GetSector(ctx, name)
 	if err != nil {
-		return sector.Sector{}, err
+		return sector.Sector{}, "", err
 	}
-	return sector.Parse([]byte(stored.ConfigYAML))
+	parsed, err := sector.Parse([]byte(stored.ConfigYAML))
+	return parsed, stored.ConfigYAML, err
+}
+
+// sessionConfig parses the config a session opened with
+func sessionConfig(s store.Session) (sector.Sector, error) {
+	return sector.Parse([]byte(s.ConfigYAML))
 }

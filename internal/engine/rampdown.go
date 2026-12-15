@@ -22,20 +22,24 @@ func (e *Engine) SweepRampdown(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	changed := 0
+	var failures []error
 	for _, s := range active {
 		isChanged, err := e.advanceSession(ctx, s.ID)
 		// Another writer moved the session first; the next sweep looks again
 		if errors.Is(err, store.ErrConflict) {
 			continue
 		}
+		// One broken session must not stop every later one from ramping down
 		if err != nil {
-			return changed, err
+			e.log.Error("ramp down failed for session", "session", s.ID, "sector", s.Sector, "err", err)
+			failures = append(failures, err)
+			continue
 		}
 		if isChanged {
 			changed++
 		}
 	}
-	return changed, nil
+	return changed, errors.Join(failures...)
 }
 
 func (e *Engine) advanceSession(ctx context.Context, id string) (bool, error) {
@@ -45,7 +49,7 @@ func (e *Engine) advanceSession(ctx context.Context, id string) (bool, error) {
 		if err != nil || s.State == store.SessionEnded {
 			return err
 		}
-		cfg, err := loadSector(ctx, tx, s.Sector)
+		cfg, err := sessionConfig(s)
 		if err != nil {
 			return err
 		}
@@ -63,6 +67,10 @@ func (e *Engine) moveToStage(ctx context.Context, tx store.Tx, s store.Session, 
 		return false, err
 	}
 	target := ladder.StageAt(e.clock.Now(), s.DeadlineAt)
+	// A session marked kill that is somehow still running gets ended, rather than staying stuck
+	if target == rampdown.StageKill && current == rampdown.StageKill {
+		return true, e.endSession(ctx, tx, s, s.DeadlineReason, actor)
+	}
 	if target <= current {
 		return false, nil
 	}
@@ -137,17 +145,26 @@ func (e *Engine) ClearRampdown(ctx context.Context, name, actor string) (store.S
 			return err
 		}
 		out = s
-		return e.journal(ctx, tx, actor, kindSession, s.ID, "session.cleared",
+		err = e.journal(ctx, tx, actor, kindSession, s.ID, "session.cleared",
 			map[string]any{"deadline": deadline.At, "reason": deadline.Kind, "stage": s.Stage})
+		if err != nil || s.Stage != rampdown.StageKill.String() {
+			return err
+		}
+		if err := e.endSession(ctx, tx, s, deadline.Kind, actor); err != nil {
+			return err
+		}
+		out, err = tx.GetSession(ctx, s.ID)
+		return err
 	})
 	return out, mapNotFound(err)
 }
 
+// openWithConfig is the sector's open session with the config it opened with
 func openWithConfig(ctx context.Context, tx store.Tx, name string) (store.Session, sector.Sector, error) {
 	s, err := tx.OpenSession(ctx, name)
 	if err != nil {
 		return store.Session{}, sector.Sector{}, err
 	}
-	cfg, err := loadSector(ctx, tx, name)
+	cfg, err := sessionConfig(s)
 	return s, cfg, err
 }

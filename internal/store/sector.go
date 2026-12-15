@@ -44,6 +44,8 @@ type Session struct {
 	DeadlineReason string
 	EndedAt        time.Time
 	EndReason      string
+	// ConfigYAML is the sector config the session opened with; it never changes after
+	ConfigYAML string
 }
 
 // SessionGuard is the state and stage an update expects to find

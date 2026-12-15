@@ -168,3 +168,20 @@ func TestOpenAIConfigBuild(t *testing.T) {
 		t.Fatal("a missing key variable should fail")
 	}
 }
+
+func TestOpenAITimeoutWhileReadingBody(t *testing.T) {
+	release := make(chan struct{})
+	srv, _ := chatServer(t, func(w http.ResponseWriter, _ chatCall) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"choices":[`))
+		w.(http.Flusher).Flush()
+		<-release
+	})
+	defer close(release)
+	res, err := OpenAI{BaseURL: srv.URL + "/v1", DefaultModel: "m"}.Run(context.Background(),
+		RunRequest{Prompt: "x", Timeout: 100 * time.Millisecond})
+	if err != nil || res.Reason != ReasonTimeout {
+		t.Fatalf("timeout mid body gave %+v %v", res, err)
+	}
+}

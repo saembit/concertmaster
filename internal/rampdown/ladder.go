@@ -63,8 +63,12 @@ func DefaultLadder() Ladder {
 
 // Validate checks the stages come in order and no offset is negative
 func (l Ladder) Validate() error {
-	if l.Checkpoint < 0 || l.Kill < 0 {
+	if l.Checkpoint < 0 {
 		return errors.New("ramp down offsets cannot be negative")
+	}
+	// A zero kill offset would kill at the deadline and skip the term stage entirely
+	if l.Kill <= 0 {
+		return errors.New("ramp down kill must be after the deadline")
 	}
 	if l.Warn < l.WindDown || l.WindDown < l.Checkpoint {
 		return errors.New("ramp down stages must be ordered warn >= wind_down >= checkpoint")

@@ -2,9 +2,11 @@ package sector
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/saembit/concertmaster/internal/score"
 )
@@ -88,17 +90,26 @@ func validateLimits(s Sector) []string {
 	} else if s.SessionCap <= s.Ladder.Warn {
 		problems = append(problems, "session_cap must be longer than the ladder's warn offset")
 	}
-	q := s.TimeQuota
+	return append(problems, validateQuota(s.TimeQuota)...)
+}
+
+// validateQuota compares hours as floats before converting, so a huge value cannot overflow into
+// a negative allowance, and refuses an allowance too small to count, which would silently mean
+// no quota at all
+func validateQuota(q TimeQuota) []string {
 	switch {
 	case q.Per == "" && q.Hours == 0:
+		return nil
 	case q.Per != PerDay && q.Per != PerWeek:
-		problems = append(problems, "time_quota per must be day or week")
-	case q.Hours <= 0:
-		problems = append(problems, "time_quota hours must be positive")
-	case q.Allowance() > q.Window():
-		problems = append(problems, "time_quota hours cannot exceed its window")
+		return []string{"time_quota per must be day or week"}
+	case math.IsNaN(q.Hours) || math.IsInf(q.Hours, 0) || q.Hours <= 0:
+		return []string{"time_quota hours must be a positive number"}
+	case q.Hours > q.Window().Hours():
+		return []string{"time_quota hours cannot exceed its window"}
+	case q.Allowance() < time.Minute:
+		return []string{"time_quota must allow at least a minute"}
 	}
-	return problems
+	return nil
 }
 
 func validateAgents(agents []Agent) []string {
