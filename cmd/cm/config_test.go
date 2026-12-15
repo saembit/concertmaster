@@ -45,6 +45,21 @@ func TestConfigFillsUnsetFlags(t *testing.T) {
 	}
 }
 
+func TestConfigReadsOpenAIBlock(t *testing.T) {
+	path := writeConfig(t, "openai:\n  base_url: http://gpu-a:8000/v1\n  api_key_env: VLLM_KEY\n  model: gpt-oss-120b\n")
+	cmd, c := chairCommandFor(t)
+	if err := cmd.ParseFlags([]string{"--config", path}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadAndApply(cmd, c.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.openai == nil || cfg.openai.BaseURL != "http://gpu-a:8000/v1" || cfg.openai.Model != "gpt-oss-120b" {
+		t.Fatalf("openai %+v", cfg.openai)
+	}
+}
+
 func TestFlagsAndEnvBeatConfig(t *testing.T) {
 	path := writeConfig(t, "slots: 6\nwork-root: /from/file\n")
 	t.Setenv("CM_WORK_ROOT", "/from/env")
@@ -62,9 +77,10 @@ func TestFlagsAndEnvBeatConfig(t *testing.T) {
 
 func TestConfigRejectsUnknownSettings(t *testing.T) {
 	cases := map[string]string{
-		"unknown flag":  "slotz: 3\n",
-		"unknown agent": "agents:\n  codex: {moed: cli}\n",
-		"bad value":     "slots: lots\n",
+		"unknown flag":       "slotz: 3\n",
+		"unknown agent":      "agents:\n  codex: {moed: cli}\n",
+		"unknown openai key": "openai:\n  base_url: http://x\n  max_tokens: 9\n",
+		"bad value":          "slots: lots\n",
 	}
 	for name, body := range cases {
 		cmd, c := chairCommandFor(t)

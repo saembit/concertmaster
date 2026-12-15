@@ -34,6 +34,8 @@ type chairFlags struct {
 	sandboxRuntime string
 	// agents comes from the config file's agents block
 	agents map[string]instrument.AgentConfig
+	// openai comes from the config file's openai block, nil when there is none
+	openai *instrument.OpenAIConfig
 }
 
 // chairConfigFile is the default chair config, used when it exists
@@ -58,7 +60,7 @@ func newChairCommand(g *globalFlags) *cobra.Command {
 		Short: "Run a chair (worker) that leases and runs parts",
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := loadAndApply(cmd, c.configPath)
-			c.agents = cfg.agents
+			c.agents, c.openai = cfg.agents, cfg.openai
 			return err
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -90,6 +92,14 @@ func buildChair(g *globalFlags, c *chairFlags, clients client.Clients) (*chair.C
 	}
 	for _, choice := range choices {
 		log.Info("agent instrument", "name", choice.Name, "mode", choice.Mode, "command", strings.Join(choice.Command, " "))
+	}
+	if c.openai != nil {
+		inst, err := c.openai.Build(os.Getenv)
+		if err != nil {
+			return nil, err
+		}
+		agents = append(agents, inst)
+		log.Info("openai instrument", "base_url", inst.BaseURL, "model", inst.DefaultModel)
 	}
 	runtime, labels := sandboxRuntime(c, log)
 	registry, err := instrument.NewRegistry(append([]instrument.Instrument{instrument.Shell{Runtime: runtime, Owner: c.id}}, agents...)...)

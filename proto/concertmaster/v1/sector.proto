@@ -1,0 +1,135 @@
+syntax = "proto3";
+
+package concertmaster.v1;
+
+option go_package = "github.com/saembit/concertmaster/gen/concertmaster/v1;cmv1";
+
+import "google/protobuf/timestamp.proto";
+
+// Sectors are per person units on a shared fleet; a session is a loaded sector with a deadline
+// that ramps down as it nears
+service SectorService {
+  // Apply stores a sector config, replacing an earlier one; an open session keeps its old config
+  rpc Apply(ApplySectorRequest) returns (ApplySectorResponse);
+  // Get returns the sector with its open session, if any, and the latest handoffs
+  rpc Get(GetSectorRequest) returns (GetSectorResponse);
+  rpc List(ListSectorsRequest) returns (ListSectorsResponse);
+  // Open loads the sector, returning the open session when there already is one
+  rpc Open(OpenSessionRequest) returns (OpenSessionResponse);
+  rpc End(EndSessionRequest) returns (EndSessionResponse);
+  // RampDown moves the open session's deadline earlier, or calls an earlier ramp down off
+  rpc RampDown(RampDownRequest) returns (RampDownResponse);
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  // Handoff records the note an agent left while winding down
+  rpc Handoff(HandoffRequest) returns (HandoffResponse);
+}
+
+message Sector {
+  string name = 1;
+  string owner = 2;
+  string config_yaml = 3;
+  string config_hash = 4;
+  google.protobuf.Timestamp updated_at = 5;
+}
+
+message Session {
+  string id = 1;
+  string sector = 2;
+  string chair_id = 3;
+  // running or ended
+  string state = 4;
+  // none, warn, wind_down, checkpoint, term or kill
+  string stage = 5;
+  // busy, idle, parked or unknown
+  string agent_state = 6;
+  google.protobuf.Timestamp started_at = 7;
+  google.protobuf.Timestamp deadline_at = 8;
+  // The trigger that set the deadline, like session_cap, time_quota or admin
+  string deadline_reason = 9;
+  google.protobuf.Timestamp ended_at = 10;
+  string end_reason = 11;
+}
+
+message Handoff {
+  string session_id = 1;
+  string agent = 2;
+  string body = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+message ApplySectorRequest {
+  string sector_yaml = 1;
+}
+
+message ApplySectorResponse {
+  Sector sector = 1;
+}
+
+message GetSectorRequest {
+  string name = 1;
+}
+
+message GetSectorResponse {
+  Sector sector = 1;
+  // Unset when no session is open
+  Session session = 2;
+  repeated Handoff handoffs = 3;
+}
+
+message ListSectorsRequest {
+  // Only sectors this GitHub login owns or is a member of; empty lists all
+  string login = 1;
+}
+
+message ListSectorsResponse {
+  repeated Sector sectors = 1;
+}
+
+message OpenSessionRequest {
+  string sector = 1;
+}
+
+message OpenSessionResponse {
+  Session session = 1;
+  // Handoffs from the last session that left any, to pick up from
+  repeated Handoff handoffs = 2;
+}
+
+message EndSessionRequest {
+  string session_id = 1;
+  string reason = 2;
+}
+
+message EndSessionResponse {}
+
+message RampDownRequest {
+  string sector = 1;
+  // How long from now the session should end; 0 means now
+  int32 in_seconds = 2;
+  // admin or mode_switch; empty means admin
+  string reason = 3;
+  // Clear calls off earlier ramp downs instead, back to the session cap and time quota
+  bool clear = 4;
+}
+
+message RampDownResponse {
+  Session session = 1;
+}
+
+message ListSessionsRequest {
+  string sector = 1;
+  // 1 to 200; 0 means 20
+  int32 limit = 2;
+}
+
+message ListSessionsResponse {
+  repeated Session sessions = 1;
+}
+
+message HandoffRequest {
+  string session_id = 1;
+  string agent = 2;
+  string body = 3;
+}
+
+message HandoffResponse {}

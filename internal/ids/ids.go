@@ -12,6 +12,7 @@ const (
 	PerformancePrefix = "perf_"
 	PartPrefix        = "part_"
 	ChairPrefix       = "chair_"
+	SessionPrefix     = "sess_"
 )
 
 // New returns prefix followed by a UUIDv7 without dashes, which sorts by creation time

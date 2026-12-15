@@ -92,3 +92,24 @@ func (t *tx) ListChairs(ctx context.Context) (out []store.Chair, err error) {
 	}
 	return out, rows.Err()
 }
+
+func (t *tx) ListJournal(ctx context.Context, entityKind, entityID string, limit int) (out []store.JournalEntry, err error) {
+	rows, err := t.tx.QueryContext(ctx, `SELECT seq, at, actor, entity_kind, entity_id, event, data_json
+		FROM journal WHERE entity_kind = ? AND entity_id = ? ORDER BY seq LIMIT ?`, entityKind, entityID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list journal of %s %s: %w", entityKind, entityID, err)
+	}
+	defer closeRows(rows, &err)
+	for rows.Next() {
+		var (
+			e  store.JournalEntry
+			at int64
+		)
+		if err := rows.Scan(&e.Seq, &at, &e.Actor, &e.EntityKind, &e.EntityID, &e.Event, &e.Data); err != nil {
+			return nil, fmt.Errorf("scan journal: %w", err)
+		}
+		e.At = time.UnixMilli(at).UTC()
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

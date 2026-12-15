@@ -24,8 +24,10 @@ const (
 	DefaultReapInterval  = 5 * time.Second
 	DefaultSweepInterval = 10 * time.Second
 	DefaultCueInterval   = 30 * time.Second
-	shutdownGrace        = 10 * time.Second
-	readHeaderTimeout    = 10 * time.Second
+	// DefaultRampdownInterval is how often sessions are moved along the ramp down ladder
+	DefaultRampdownInterval = 5 * time.Second
+	shutdownGrace           = 10 * time.Second
+	readHeaderTimeout       = 10 * time.Second
 )
 
 // Options configures a Server
@@ -57,6 +59,8 @@ type Options struct {
 	Notify []notify.Target
 	// NotifyInterval is how often the outbox is checked
 	NotifyInterval time.Duration
+	// RampdownInterval is how often sector sessions are moved along the ramp down ladder
+	RampdownInterval time.Duration
 }
 
 // Server is the control plane process
@@ -96,6 +100,9 @@ func New(opts Options) (*Server, error) {
 	if opts.NotifyInterval <= 0 {
 		opts.NotifyInterval = DefaultNotifyInterval
 	}
+	if opts.RampdownInterval <= 0 {
+		opts.RampdownInterval = DefaultRampdownInterval
+	}
 	if opts.GitHubAPI == "" {
 		opts.GitHubAPI = DefaultGitHubAPI
 	}
@@ -114,6 +121,7 @@ func New(opts Options) (*Server, error) {
 	}
 	mux.Handle(cmv1connect.NewScoreServiceHandler(&scoreHandler{eng: opts.Engine, log: opts.Logger}, interceptors))
 	mux.Handle(cmv1connect.NewStatsServiceHandler(&statsHandler{eng: opts.Engine, log: opts.Logger}, interceptors))
+	mux.Handle(cmv1connect.NewSectorServiceHandler(&sectorHandler{eng: opts.Engine, log: opts.Logger}, interceptors))
 	srv := &Server{opts: opts, stopping: stopping}
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 	srv.hooks = &hooks{
@@ -162,6 +170,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	group.Go(func() error { return s.outputLoop(groupCtx) })
 	group.Go(func() error { return every(groupCtx, s.opts.NotifyInterval, s.notify.tick) })
 	group.Go(func() error { return s.sweepLoop(groupCtx) })
+	group.Go(func() error { return every(groupCtx, s.opts.RampdownInterval, s.sweepRampdown) })
 	err := group.Wait()
 	// Cue starts still running end with the server
 	s.hooks.close()
@@ -245,5 +254,11 @@ func (s *Server) sweepLoop(ctx context.Context) error {
 			return nil
 		case <-ticker.C:
 		}
+	}
+}
+
+func (s *Server) sweepRampdown(ctx context.Context) {
+	if _, err := s.opts.Engine.SweepRampdown(ctx); err != nil && ctx.Err() == nil {
+		s.opts.Logger.Error("ramp down sweep failed", "err", err)
 	}
 }
