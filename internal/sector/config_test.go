@@ -100,6 +100,7 @@ func TestInvalidSectors(t *testing.T) {
 		"ladder out of order": "name: x\nowner: a\nladder: {warn: 1m, wind_down: 10m, checkpoint: 0s, kill: 0s}\n",
 		"cap under ladder":    "name: x\nowner: a\nsession_cap: 10m\nladder: {warn: 15m, wind_down: 10m, checkpoint: 2m, kill: 30s}\n",
 		"bad instrument":      "name: x\nowner: a\nagents: [{name: a, instrument: bash}]\n",
+		"tool-less agent":     "name: x\nowner: a\nagents: [{name: a, instrument: openai}]\n",
 		"bad permissions":     "name: x\nowner: a\nagents: [{name: a, instrument: codex, permissions: root}]\n",
 		"duplicate agent":     "name: x\nowner: a\nagents: [{name: a, instrument: codex}, {name: a, instrument: codex}]\n",
 		"bad lora":            "name: x\nowner: a\nagents: [{name: a, instrument: codex, lora: 'has space'}]\n",

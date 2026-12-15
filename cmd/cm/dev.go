@@ -15,7 +15,7 @@ func newDevCommand(g *globalFlags) *cobra.Command {
 		Short: "Run a server and a local chair in one process, for laptops and trying things out",
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := loadAndApply(cmd, s.configPath)
-			c.agents, s.notify = cfg.agents, cfg.notify
+			c.agents, c.openai, s.notify = cfg.agents, cfg.openai, cfg.notify
 			return err
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {

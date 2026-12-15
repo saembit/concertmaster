@@ -30,6 +30,7 @@ type fileConfig struct {
 	settings map[string]any
 	agents   map[string]instrument.AgentConfig
 	notify   []notify.Target
+	openai   *instrument.OpenAIConfig
 }
 
 // configFlag adds --config to cmd; the default file is used only when it exists
@@ -65,7 +66,7 @@ func loadConfig(path string, isExplicit bool) (fileConfig, error) {
 		return cfg, fmt.Errorf("config %s: %w", path, err)
 	}
 	for key, node := range doc {
-		if key == "agents" || key == "notify" {
+		if key == "agents" || key == "notify" || key == "openai" {
 			if err := decodeBlock(key, node, &cfg); err != nil {
 				return cfg, err
 			}
@@ -80,7 +81,7 @@ func loadConfig(path string, isExplicit bool) (fileConfig, error) {
 	return cfg, nil
 }
 
-// decodeBlock reads the agents or notify block strictly, so a typo in a key is an error
+// decodeBlock reads the agents, notify or openai block strictly, so a typo in a key is an error
 func decodeBlock(key string, node yaml.Node, cfg *fileConfig) error {
 	var raw bytes.Buffer
 	encoder := yaml.NewEncoder(&raw)
@@ -90,8 +91,11 @@ func decodeBlock(key string, node yaml.Node, cfg *fileConfig) error {
 	decoder := yaml.NewDecoder(&raw)
 	decoder.KnownFields(true)
 	var target any = &cfg.agents
-	if key == "notify" {
+	switch key {
+	case "notify":
 		target = &cfg.notify
+	case "openai":
+		target = &cfg.openai
 	}
 	if err := decoder.Decode(target); err != nil {
 		return fmt.Errorf("config %s: %s: %w", cfg.path, key, err)

@@ -113,8 +113,8 @@ func validateAgents(agents []Agent) []string {
 			problems = append(problems, where+": listed twice")
 		}
 		seen[a.Name] = true
-		if !score.AgentInstruments[a.Instrument] {
-			problems = append(problems, fmt.Sprintf("%s: instrument %q is not an agent", where, a.Instrument))
+		if !score.HarnessInstruments[a.Instrument] {
+			problems = append(problems, fmt.Sprintf("%s: instrument %q is not an agent harness", where, a.Instrument))
 		}
 		if !permissions[a.Permissions] {
 			problems = append(problems, where+": permissions must be read_only, edit or full")

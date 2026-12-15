@@ -26,7 +26,11 @@ const (
 )
 
 // AgentInstruments take a prompt instead of a command
-var AgentInstruments = map[string]bool{"claude-code": true, "codex": true}
+var AgentInstruments = map[string]bool{"claude-code": true, "codex": true, "openai": true}
+
+// HarnessInstruments are agents with tools that can work in a sector's container; openai only
+// answers a prompt
+var HarnessInstruments = map[string]bool{"claude-code": true, "codex": true}
 
 // Score is the YAML document as written
 type Score struct {
