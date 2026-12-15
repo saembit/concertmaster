@@ -1,15 +1,13 @@
-# Concertmaster campus: shared GB10s for students
+# Shared fleets: sectors, sessions and ramp down
 
 | Field | Value |
 |---|---|
-| Status | Plan v0.1, phase 1 done |
-| Fork of | [saembit/concertmaster](https://github.com/saembit/concertmaster) |
-| Owner | Layer Zero (UNLV) |
+| Status | Plan v0.2, phase 1 done |
 | Last updated | 2026-12-14 |
 
-So the goal here is turning Concertmaster into the layer that sits on top of the GitHub OAuth and vLLM setup university IT runs on the two donated Nvidia GB10s (DGX Spark, aarch64, 128GB unified CPU/GPU memory each, linked by a cable). A student logs in, their **sector** (their workspace, agent setup, tasks and limits) loads in a sandboxed container, connects to the models on vLLM, and when their capped time runs out it **ramps down**, saving a handoff and its state so the next login picks up where it stopped.
+So the goal here is letting Concertmaster run a fleet that many people share, like a club or a lab sharing a couple of GPU boxes (for example two DGX Sparks, aarch64 with 128GB of unified CPU/GPU memory each, linked by a cable) behind a GitHub login and a vLLM server. A student logs in, their **sector** (their workspace, agent setup, tasks and limits) loads in a sandboxed container, connects to the models on vLLM, and when their capped time runs out it **ramps down**, saving a handoff and its state so the next login picks up where it stopped.
 
-Anything generic gets built so it can be PR'd back to upstream, and only campus config (org name, GB10 images, linked mode) stays here.
+Everything here is generic; a deployment only brings its own config (org name, images, box labels).
 
 ## Terms
 
@@ -39,7 +37,7 @@ A session that opens with its deadline already close jumps straight to the right
 
 ### Phase 1: openai instrument, sectors, ramp down core
 
-> **Status:** done on `campus/phase-1`. Sessions keep the config they opened with, so reapplying a sector only changes later sessions. Every sector call still runs as the single operator token, so any operator can change any sector until phase 2 adds per user roles.
+> **Status:** done. Sessions keep the config they opened with, so reapplying a sector only changes later sessions. Every sector call still runs as the single operator token, so any operator can change any sector until phase 2 adds per user roles.
 
 No GPU, podman or GitHub needed; pure logic and stored state behind tests with SQLite and a fake clock.
 
@@ -90,11 +88,11 @@ No GPU, podman or GitHub needed; pure logic and stored state behind tests with S
 6. The new time quota is `time_quota`, kept apart from the per instrument `quota`
 7. `ARCHITECTURE.md` mentions buf, `make gen` actually uses protoc
 
-## Open questions for IT
+## Open questions for whoever hosts the boxes
 
 - vLLM `--tool-call-parser` setting, which decides whether agent tool calls work
 - Rootless podman with cgroup v2 memory delegation on the boxes
-- Remote access through the campus VPN only, and whether SSH into sectors is allowed
-- How free unified memory is best read on GB10 (`nvidia-smi` is unreliable there)
+- Remote access only through a VPN, and whether SSH into sectors is allowed
+- How free unified memory is best read on unified memory boxes (`nvidia-smi` is unreliable there)
 
 <!--TODO: research plan (graceful agent preemption, memory aware admission), metrics, IRB-->

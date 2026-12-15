@@ -14,7 +14,7 @@ owner: choice404
 members:
   - {login: Some-Member, role: operator}
   - {login: viewer1, role: viewer}
-image: ghcr.io/layerzerounlv/sector-base:2026.12
+image: ghcr.io/example/sector-base:2026.12
 memory: 16g
 time_quota: {hours: 10, per: week}
 session_cap: 2h

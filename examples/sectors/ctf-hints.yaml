@@ -3,8 +3,8 @@ name: ctf-hints
 owner: choice404
 members:
   - {login: some-officer, role: operator}
-# Container the session runs in, arm64 for the GB10s
-image: ghcr.io/layerzerounlv/sector-base:latest
+# Container the session runs in, arm64 for aarch64 boxes
+image: ghcr.io/example/sector-base:latest
 # Hard memory cap for the container, out of the box's unified memory
 memory: 16g
 # At most 10 hours a week, and 2 hours per session
