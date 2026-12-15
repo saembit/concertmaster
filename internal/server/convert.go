@@ -9,6 +9,7 @@ import (
 	"github.com/saembit/concertmaster/internal/convert"
 	"github.com/saembit/concertmaster/internal/engine"
 	"github.com/saembit/concertmaster/internal/score"
+	"github.com/saembit/concertmaster/internal/sector"
 	"github.com/saembit/concertmaster/internal/store"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -111,8 +112,12 @@ func toPart(p store.Part) *cmv1.Part {
 func toConnectError(err error) error {
 	var validation *score.ValidationError
 	switch {
-	case errors.As(err, &validation):
+	case errors.As(err, &validation), sector.IsValidationError(err):
 		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, engine.ErrQuotaExhausted):
+		return connect.NewError(connect.CodeResourceExhausted, err)
+	case errors.Is(err, engine.ErrSessionEnded):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, engine.ErrNotFound):
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, errBadProject):
