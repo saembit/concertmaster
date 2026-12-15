@@ -61,6 +61,8 @@ type Tx interface {
 	GetDiff(ctx context.Context, partID string, attempt int) (Diff, error)
 
 	AppendJournal(ctx context.Context, e JournalEntry) error
+	// ListJournal lists an entity's journal entries, oldest first
+	ListJournal(ctx context.Context, entityKind, entityID string, limit int) ([]JournalEntry, error)
 	UpsertChair(ctx context.Context, c Chair) error
 	// SetQuota marks an instrument on a chair as out of quota until the given time
 	SetQuota(ctx context.Context, chairID, instrument string, until time.Time) error
